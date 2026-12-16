@@ -1,6 +1,42 @@
-body { font-family: 'Plus Jakarta Sans', sans-serif; }
-.hidden { display: none !important; }
-.lbl { display: block; font-size: 10px; font-weight: 700; color: #475569; margin-bottom: 2px; }
-.inp { width: 100%; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px 12px; font-size: 12px; font-weight: 500; color: #1e293b; outline: none; }
-.inp:focus { border-color: #4f46e5; }
-.inp.font-bold { font-weight: 700; }
+body {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.lbl {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  margin-bottom: 4px;
+}
+
+.inp {
+  width: 100%;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #0f172a;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.inp:focus {
+  background: #ffffff;
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+}
+
+.inp.font-bold {
+  font-weight: 700;
+}
