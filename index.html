@@ -18,43 +18,15 @@
 </head>
 <body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen">
 
-<!-- GİRİŞ / QEYDİYYAT -->
-<div id="authScreen" class="hidden fixed inset-0 bg-slate-100/95 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-  <div class="bg-white w-full max-w-sm rounded-3xl p-7 shadow-xl border border-slate-200/80 space-y-5">
-    <div class="text-center space-y-1.5">
-      <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white font-black text-lg flex items-center justify-center mx-auto shadow-md shadow-indigo-600/25">B</div>
-      <h1 class="text-xl font-black text-slate-900 tracking-tight">BALANSİST</h1>
-      <p id="authSubtitle" class="text-xs text-slate-500">Biznesinizi buludda idarə edin</p>
-    </div>
-    <form id="authForm" onsubmit="handleAuthSubmit(event)" class="space-y-3.5">
-      <div id="nameFields" class="grid grid-cols-2 gap-2.5 hidden">
-        <div><label class="lbl">Ad</label><input type="text" id="regName" class="inp" placeholder="Orxan"></div>
-        <div><label class="lbl">Soyad</label><input type="text" id="regSurname" class="inp" placeholder="Cəfərli"></div>
-      </div>
-      <div><label class="lbl">E-poçt Ünvanı</label><input type="email" id="authEmail" required class="inp" placeholder="orxan@example.com"></div>
-      <div id="passwordField"><label class="lbl">Şifrə</label><input type="password" id="authPassword" minlength="6" class="inp" placeholder="••••••••"></div>
-      <div id="rememberMeContainer" class="flex items-center justify-between text-xs">
-        <label class="flex items-center gap-2 cursor-pointer text-slate-600 text-[11px] font-medium"><input type="checkbox" id="rememberMeCheck" checked class="rounded accent-indigo-600"> Məni xatırla</label>
-        <button type="button" onclick="switchAuthMode('forgot')" class="text-indigo-600 font-bold hover:underline text-[11px] cursor-pointer">Şifrəni unutmusan?</button>
-      </div>
-      <button type="submit" id="authSubmitBtn" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-xs font-bold shadow-md shadow-indigo-600/25 transition cursor-pointer">Daxil Ol</button>
-    </form>
-    <div id="socialLoginSection" class="space-y-2 pt-2 border-t border-slate-100">
-      <button type="button" onclick="socialLogin('google')" class="w-full py-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-2xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2"><span>🌐</span> Google ilə daxil ol</button>
-    </div>
-    <div class="text-center pt-1"><p id="authSwitchText" class="text-xs text-slate-500"></p></div>
-  </div>
-</div>
-
-<!-- ƏSAS TƏTBİQ -->
-<div id="appScreen" class="hidden min-h-screen w-full max-w-6xl mx-auto pb-12">
+<!-- ƏSAS TƏTBİQ (Birbaşa açılır) -->
+<div id="appScreen" class="min-h-screen w-full max-w-6xl mx-auto pb-12">
   <!-- Üst Panel -->
   <header class="bg-white/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-40 px-4 lg:px-6 py-3">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-2xl bg-indigo-600 flex items-center justify-center font-extrabold text-white shadow-sm overflow-hidden shrink-0">
           <img id="appUserAvatarImg" src="" alt="" class="w-full h-full object-cover hidden">
-          <span id="appUserInitial">O</span>
+          <span id="appUserInitial">B</span>
         </div>
         <div>
           <div class="flex items-center gap-2">
@@ -62,12 +34,12 @@
             <span id="userCompanyInfo" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600"></span>
           </div>
           <div class="text-[11px] text-slate-500 font-medium">
-            <span id="userGreeting" class="text-slate-700 font-semibold"></span> · <span id="userContactInfo" class="font-mono text-[10px]"></span>
+            <span id="userGreeting" class="text-slate-700 font-semibold"></span><span id="userContactInfo" class="font-mono text-[10px]"></span>
           </div>
         </div>
       </div>
 
-      <!-- Naviqasiya (Kompüterdə ortada, mobildə aşağı sırada) -->
+      <!-- Naviqasiya -->
       <nav class="order-3 md:order-2 w-full md:w-auto flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200/70">
         <button type="button" id="tabDashboardBtn" onclick="switchTab('dashboard')">🏠 İdarəetmə</button>
         <button type="button" id="tabOrdersBtn" onclick="switchTab('orders')">📦 Sifarişlər</button>
@@ -77,7 +49,6 @@
 
       <div class="order-2 md:order-3 flex items-center gap-2">
         <button type="button" onclick="openCustomsModal()" class="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/70 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5"><span>🛃</span><span>Gömrük</span></button>
-        <button type="button" onclick="handleLogout()" class="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/60 rounded-xl text-xs font-bold transition cursor-pointer" title="Çıxış et">🚪</button>
       </div>
     </div>
   </header>
@@ -271,7 +242,7 @@
     <!-- 4. AYARLAR -->
     <div id="tabSettingsContent" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
       <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-4">
-        <h2 class="text-sm font-black text-slate-900">👤 Profil və Təhlükəsizlik</h2>
+        <h2 class="text-sm font-black text-slate-900">👤 Mağaza / Profil Məlumatları</h2>
         <div class="flex items-center gap-4">
           <div class="w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden">
             <img id="settingsAvatarPreview" src="" alt="" class="w-full h-full object-cover hidden">
@@ -287,16 +258,7 @@
           <div><label class="lbl">Soyad</label><input type="text" id="settingsSurname" class="inp"></div>
         </div>
         <div><label class="lbl">Şirkət / Mağaza Adı</label><input type="text" id="settingsCompanyName" class="inp"></div>
-        <div><label class="lbl">E-poçt Ünvanı</label><input type="email" id="settingsEmail" class="inp"></div>
-        <button type="button" onclick="saveProfileSettings()" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-xs font-bold cursor-pointer">Profili Yadda Saxla</button>
-
-        <div class="pt-3 border-t border-slate-100 space-y-2">
-          <h3 class="text-xs font-bold text-slate-800">Şifrəni Yenilə</h3>
-          <div class="flex gap-2">
-            <input type="password" id="newPasswordInput" placeholder="Yeni şifrə (min. 6 simvol)" class="inp">
-            <button type="button" onclick="updateUserPassword()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold shrink-0 cursor-pointer">Yenilə</button>
-          </div>
-        </div>
+        <button type="button" onclick="saveProfileSettings()" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-xs font-bold cursor-pointer">Məlumatları Yadda Saxla</button>
       </div>
 
       <div class="space-y-5">
