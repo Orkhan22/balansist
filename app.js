@@ -1,18 +1,12 @@
 // ---------- Supabase ----------
 const SUPABASE_URL = "https://tfeljeyagcvoahsocfpu.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRmZWxqZXlhZ2N2b2Foc29jZnB1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMyMTYyNTIsImV4cCI6MjEwODc5MjI1Mn0.29bfb_jAIeF0K1aL7OqqK14FpCOdoQQdEK06brME7fs";
-const pickStore = () => localStorage.getItem("bal_remember") === "0" ? sessionStorage : localStorage;
-const authStorage = {
-  getItem: k => localStorage.getItem(k) ?? sessionStorage.getItem(k),
-  setItem: (k, v) => { const s = pickStore(); (s === localStorage ? sessionStorage : localStorage).removeItem(k); s.setItem(k, v); },
-  removeItem: k => { localStorage.removeItem(k); sessionStorage.removeItem(k); }
-};
-const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storage: authStorage } });
-const BASE_URL = location.origin + location.pathname.replace(/[^/]*$/, "");
+const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const LIMIT_USD = 300, LOW_STOCK = 10;
 const ORDER_STATUSES = ["Sifariş gözləyir", "Sifariş olundu / Yolda", "Anbarda", "Təhvil verildi"];
+const LOCAL_PREFS_KEY = "balansist_local_prefs_v1";
 
-let currentUser = null, currentAuthMode = "login", pendingAvatar;
+let pendingAvatar;
 let orders = [], expenses = [], recipients = [];
 
 const $ = id => document.getElementById(id);
@@ -20,107 +14,52 @@ const fmt = n => Number(n || 0).toFixed(2) + " ₼";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const num = id => parseFloat($(id).value) || 0;
 const sameMonth = (d, off = 0) => { const a = new Date(d), n = new Date(); n.setMonth(n.getMonth() - off); return a.getMonth() === n.getMonth() && a.getFullYear() === n.getFullYear(); };
-const orderNo = o => "#ORD-" + String(o.seq).padStart(4, "0");
+const orderNo = o => "#ORD-" + String(o.seq || 0).padStart(4, "0");
 
-// Ayarlar (valyuta, paket) — istifadəçi hesabında saxlanılır
-const S = () => ({ usd: 1.7, eur: 1.85, cny: 0.24, pkgCost: 0.15, pkgStock: 50, ...(currentUser?.user_metadata?.settings || {}) });
+function getPrefs() {
+  try { return JSON.parse(localStorage.getItem(LOCAL_PREFS_KEY) || "{}"); } catch { return {}; }
+}
+function setPrefs(patch) {
+  const next = { ...getPrefs(), ...patch };
+  localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(next));
+  return next;
+}
+
+// Ayarlar (valyuta, paket)
+const S = () => ({ usd: 1.7, eur: 1.85, cny: 0.24, pkgCost: 0.15, pkgStock: 50, ...(getPrefs().settings || {}) });
 const rate = c => c === "AZN" ? 1 : (S()[c.toLowerCase()] || 0);
 const profitOf = o => Number(o.sell_price) - Number(o.cost_price) - Number(o.cargo_fee) * rate(o.cargo_currency);
 const debtOf = o => Math.max(0, Number(o.sell_price) - Number(o.paid_amount));
 
 async function saveSettings(obj) {
-  const { data, error } = await _supabase.auth.updateUser({ data: { settings: obj } });
-  if (error) { showToast("Xəta: " + error.message); return false; }
-  currentUser = data.user; return true;
+  setPrefs({ settings: obj });
+  return true;
 }
 
 // ---------- Başlanğıc ----------
-document.addEventListener("DOMContentLoaded", async () => {
-  switchAuthMode("login"); switchTab("dashboard"); calculateProfit();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-  _supabase.auth.onAuthStateChange((event, session) => {
-    if (event === "PASSWORD_RECOVERY" && session) {
-      currentUser = session.user; showAppScreen(); switchTab("settings"); showToast("Yeni şifrənizi daxil edin.");
-    } else if (event === "SIGNED_OUT") { currentUser = null; showAuthScreen(); }
-  });
-  const { data: { session } } = await _supabase.auth.getSession();
-  if (session) { currentUser = session.user; showAppScreen(); } else showAuthScreen();
+document.addEventListener("DOMContentLoaded", () => {
+  switchTab("dashboard");
+  calculateProfit();
+  renderHeader();
+  fillSettings();
+  loadData();
 });
 
-// ---------- Auth ----------
-function switchAuthMode(mode) {
-  currentAuthMode = mode;
-  const reg = mode === "register", forgot = mode === "forgot";
-  $("nameFields").classList.toggle("hidden", !reg);
-  $("rememberMeContainer").classList.toggle("hidden", mode !== "login");
-  $("socialLoginSection").classList.toggle("hidden", mode !== "login");
-  $("passwordField").classList.toggle("hidden", forgot);
-  $("authPassword").required = !forgot;
-  $("authSubmitBtn").innerText = reg ? "Qeydiyyatdan Keç" : forgot ? "Sıfırlama Linki Göndər" : "Daxil Ol";
-  $("authSubtitle").innerText = reg ? "Yeni hesab yaradın" : forgot ? "E-poçtunuza sıfırlama linki göndəriləcək" : "Biznesinizi buludda idarə edin";
-  const link = (m, t) => `<button type="button" onclick="switchAuthMode('${m}')" class="text-indigo-600 font-bold hover:underline cursor-pointer">${t}</button>`;
-  $("authSwitchText").innerHTML = mode === "login" ? `Hesabınız yoxdur? ${link("register", "Qeydiyyatdan keç")}` : reg ? `Hesabınız var? ${link("login", "Daxil ol")}` : link("login", "Girişə qayıt");
+function userAvatar() {
+  const p = getPrefs().profile || {};
+  return p.avatar_url || "";
 }
 
-async function handleAuthSubmit(e) {
-  e.preventDefault();
-  const email = $("authEmail").value.trim(), password = $("authPassword").value, btn = $("authSubmitBtn");
-  btn.disabled = true;
-  try {
-    if (currentAuthMode === "login") {
-      localStorage.setItem("bal_remember", $("rememberMeCheck").checked ? "1" : "0");
-      const { data, error } = await _supabase.auth.signInWithPassword({ email, password });
-      if (error) return showToast("Xəta: " + error.message);
-      currentUser = data.user; showAppScreen(); showToast("Uğurla daxil olundu!");
-    } else if (currentAuthMode === "register") {
-      const { error } = await _supabase.auth.signUp({ email, password, options: { emailRedirectTo: BASE_URL, data: { first_name: $("regName").value.trim(), last_name: $("regSurname").value.trim() } } });
-      if (error) return showToast("Xəta: " + error.message);
-      showToast("Qeydiyyat tamamlandı! E-poçtunuzu yoxlayın."); switchAuthMode("login");
-    } else {
-      const { error } = await _supabase.auth.resetPasswordForEmail(email, { redirectTo: BASE_URL });
-      if (error) return showToast("Xəta: " + error.message);
-      showToast("Sıfırlama linki e-poçtunuza göndərildi!"); switchAuthMode("login");
-    }
-  } finally { btn.disabled = false; }
-}
-
-async function socialLogin(provider) {
-  localStorage.setItem("bal_remember", "1");
-  const { error } = await _supabase.auth.signInWithOAuth({ provider, options: { redirectTo: BASE_URL } });
-  if (error) showToast("Sosial giriş xətası: " + error.message);
-}
-
-async function handleLogout() {
-  await _supabase.auth.signOut();
-  currentUser = null; orders = []; expenses = []; recipients = [];
-  showAuthScreen(); showToast("Hesabdan çıxıldı.");
-}
-
-async function updateUserPassword() {
-  const p = $("newPasswordInput").value;
-  if (p.length < 6) return showToast("Şifrə ən azı 6 simvol olmalıdır!");
-  const { error } = await _supabase.auth.updateUser({ password: p });
-  if (error) return showToast("Xəta: " + error.message);
-  showToast("Şifrəniz uğurla dəyişdirildi!"); $("newPasswordInput").value = "";
-}
-
-// ---------- Ekranlar ----------
-function showAuthScreen() { $("authScreen").classList.remove("hidden"); $("appScreen").classList.add("hidden"); }
-function showAppScreen() {
-  $("authScreen").classList.add("hidden"); $("appScreen").classList.remove("hidden");
-  renderHeader(); fillSettings(); loadData();
-}
-
-function userAvatar() { const m = currentUser?.user_metadata || {}; return m.avatar_url || m.picture || ""; }
 function renderHeader() {
-  const m = currentUser?.user_metadata || {};
-  const full = [m.first_name, m.last_name].filter(Boolean).join(" ") || m.full_name || m.name || (currentUser?.email || "").split("@")[0];
+  const p = getPrefs().profile || {};
+  const full = [p.first_name, p.last_name].filter(Boolean).join(" ") || "İdarə Paneli";
   $("userGreeting").innerText = full;
-  $("userCompanyInfo").innerText = m.company || "Mağaza";
-  $("userContactInfo").innerText = currentUser?.email || "";
-  $("appUserInitial").innerText = (full[0] || "?").toUpperCase();
+  $("userCompanyInfo").innerText = p.company || "Balansist";
+  $("userContactInfo").innerText = "";
+  $("appUserInitial").innerText = (full[0] || "B").toUpperCase();
   const av = userAvatar();
-  $("appUserAvatarImg").classList.toggle("hidden", !av); $("appUserInitial").classList.toggle("hidden", !!av);
+  $("appUserAvatarImg").classList.toggle("hidden", !av);
+  $("appUserInitial").classList.toggle("hidden", !!av);
   if (av) $("appUserAvatarImg").src = av;
 }
 
@@ -133,6 +72,7 @@ function switchTab(tab) {
     $(`tab${N}Btn`).className = t === tab ? TAB_ON : TAB_OFF;
   });
 }
+
 function showToast(text) {
   const t = $("toastNotification"); $("toastText").innerText = text; t.classList.remove("hidden");
   clearTimeout(showToast._t); showToast._t = setTimeout(() => t.classList.add("hidden"), 3000);
@@ -143,7 +83,7 @@ async function loadData() {
   const q = t => _supabase.from(t).select("*").order("created_at", { ascending: false });
   const [o, x, r] = await Promise.all([q("orders"), q("expenses"), q("recipients")]);
   const err = o.error || x.error || r.error;
-  if (err) showToast("Məlumat yüklənmədi: " + err.message);
+  if (err) showToast("Baza xətası: " + err.message);
   orders = o.data || []; expenses = x.data || []; recipients = r.data || [];
   renderAll();
 }
@@ -166,7 +106,7 @@ function renderAll() {
   const stock = S().pkgStock;
   $("packageWarningBanner").classList.toggle("hidden", stock > LOW_STOCK);
   $("warningPackageCount").innerText = stock;
-  if (!$("editOrderId").value) $("nextIdPreview").innerText = "#ORD-" + String(Math.max(0, ...orders.map(o => o.seq)) + 1).padStart(4, "0");
+  if (!$("editOrderId").value) $("nextIdPreview").innerText = "#ORD-" + String(Math.max(0, ...orders.map(o => o.seq || 0)) + 1).padStart(4, "0");
 
   fillRecipientSelects();
   renderDashboardOrders();
@@ -414,9 +354,10 @@ async function addRecipientFromSettings() {
 
 // ---------- Ayarlar ----------
 function fillSettings() {
-  const m = currentUser?.user_metadata || {}, s = S();
-  $("settingsName").value = m.first_name || ""; $("settingsSurname").value = m.last_name || "";
-  $("settingsCompanyName").value = m.company || ""; $("settingsEmail").value = currentUser?.email || "";
+  const p = getPrefs().profile || {}, s = S();
+  $("settingsName").value = p.first_name || "";
+  $("settingsSurname").value = p.last_name || "";
+  $("settingsCompanyName").value = p.company || "";
   $("usdRate").value = s.usd; $("eurRate").value = s.eur; $("cnyRate").value = s.cny;
   $("settingsPackageCost").value = s.pkgCost; $("settingsPackageStock").value = s.pkgStock;
   showAvatarPreview(userAvatar());
@@ -436,14 +377,17 @@ function previewSettingsAvatar(e) {
 function removeAvatar() { pendingAvatar = ""; showAvatarPreview(""); }
 
 async function saveProfileSettings() {
-  const upd = { first_name: $("settingsName").value.trim(), last_name: $("settingsSurname").value.trim(), company: $("settingsCompanyName").value.trim() };
-  if (pendingAvatar !== undefined) { upd.avatar_url = pendingAvatar; upd.picture = pendingAvatar; }
-  const email = $("settingsEmail").value.trim(), payload = { data: upd };
-  if (email && email !== currentUser.email) payload.email = email;
-  const { data, error } = await _supabase.auth.updateUser(payload);
-  if (error) return showToast("Xəta: " + error.message);
-  currentUser = data.user; pendingAvatar = undefined; renderHeader();
-  showToast(payload.email ? "Saxlanıldı. Yeni e-poçtu təsdiqləyin." : "Profil yadda saxlanıldı!");
+  const prev = getPrefs().profile || {};
+  const nextProfile = {
+    first_name: $("settingsName").value.trim(),
+    last_name: $("settingsSurname").value.trim(),
+    company: $("settingsCompanyName").value.trim(),
+    avatar_url: pendingAvatar !== undefined ? pendingAvatar : (prev.avatar_url || "")
+  };
+  setPrefs({ profile: nextProfile });
+  pendingAvatar = undefined;
+  renderHeader();
+  showToast("Məlumatlar yadda saxlanıldı!");
 }
 
 async function savePackageStock() {
