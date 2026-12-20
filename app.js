@@ -12,7 +12,8 @@ let orders = [], expenses = [], recipients = [];
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n || 0).toFixed(2) + " ₼";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const num = id => parseFloat($(id).value) || 0;
+const num = id => parseFloat($(id)?.value) || 0;
+const val = id => ($(id)?.value ?? "").trim();
 const sameMonth = (d, off = 0) => { const a = new Date(d), n = new Date(); n.setMonth(n.getMonth() - off); return a.getMonth() === n.getMonth() && a.getFullYear() === n.getFullYear(); };
 const orderNo = o => "#ORD-" + String(o.seq || 0).padStart(4, "0");
 
@@ -43,6 +44,9 @@ document.addEventListener("DOMContentLoaded", () => {
   renderHeader();
   fillSettings();
   loadData();
+
+  // Gömrük seçiləndə Ad-Soyad və FİN avtomatik dolsun
+  $("recipientSelect")?.addEventListener("change", e => onRecipientChange(e.target.value));
 });
 
 function userAvatar() {
@@ -123,6 +127,13 @@ function fillRecipientSelects() {
   a.value = va; b.value = vb;
 }
 
+function onRecipientChange(selectedId) {
+  const found = recipients.find(r => String(r.id) === String(selectedId));
+  if (!found) return;
+  if ($("customsFullname")) $("customsFullname").value = found.name || "";
+  if ($("customsFin")) $("customsFin").value = found.fin || "";
+}
+
 // ---------- Sifarişlər ----------
 function calculateProfit() {
   const p = num("sellPrice") - num("costPrice") - num("cargoFee") * rate($("cargoCurrency").value);
@@ -136,12 +147,33 @@ async function saveOrder(e) {
   const phone = $("customerPhone").value.trim();
   if (!/^\d{9}$/.test(phone)) return showToast("Nömrə 9 rəqəm olmalıdır (məs: 501234567)!");
   if (num("costPrice") <= 0) return showToast("Maya qiyməti mütləq daxil edilməlidir!");
+
+  const recipientId = $("recipientSelect").value || null;
+  const recObj = recipients.find(r => String(r.id) === String(recipientId));
+  const cargoRecipientVal = val("cargoRecipient") || val("recipientName") || null;
+  const customsFullnameVal = val("customsFullname") || recObj?.name || null;
+  const customsFinVal = (val("customsFin") || recObj?.fin || "").toUpperCase() || null;
+
   const row = {
-    product_name: $("productName").value.trim(), store_platform: $("storePlatform").value.trim(), product_note: $("productNote").value.trim(),
-    customer_name: $("customerName").value.trim(), customer_phone: phone, recipient_id: $("recipientSelect").value || null,
-    status: $("orderStatus").value, sell_price: num("sellPrice"), paid_amount: num("paidAmount"), cost_price: num("costPrice"),
-    cargo_fee: num("cargoFee"), cargo_currency: $("cargoCurrency").value
+    product_name: $("productName").value.trim(),
+    store_platform: $("storePlatform").value.trim(),
+    product_note: $("productNote").value.trim(),
+    customer_name: $("customerName").value.trim(),
+    customer_phone: phone,
+    recipient_id: recipientId,
+    customs_recipient_id: recipientId,
+    customs_fullname: customsFullnameVal,
+    customs_fin: customsFinVal,
+    cargo_company: val("cargoCompany") || null,
+    cargo_recipient: cargoRecipientVal,
+    status: $("orderStatus").value,
+    sell_price: num("sellPrice"),
+    paid_amount: num("paidAmount"),
+    cost_price: num("costPrice"),
+    cargo_fee: num("cargoFee"),
+    cargo_currency: $("cargoCurrency").value
   };
+
   const id = $("editOrderId").value;
   let error;
   if (id) ({ error } = await _supabase.from("orders").update(row).eq("id", id));
@@ -180,9 +212,9 @@ async function addPartialPayment(id) {
   const o = orders.find(x => x.id === id); if (!o) return;
   const rem = debtOf(o);
   if (rem <= 0) return showToast("Bu sifarişdə borc qalmayıb.");
-  const val = prompt(`${o.customer_name} üçün əlavə ödəniş məbləğini yazın (Qalıq: ${rem.toFixed(2)} ₼):`, rem.toFixed(2));
-  if (val === null) return;
-  const add = parseFloat(val);
+  const valInput = prompt(`${o.customer_name} üçün əlavə ödəniş məbləğini yazın (Qalıq: ${rem.toFixed(2)} ₼):`, rem.toFixed(2));
+  if (valInput === null) return;
+  const add = parseFloat(valInput);
   if (isNaN(add) || add <= 0) return showToast("Düzgün məbləğ daxil edin.");
   const newPaid = Math.min(Number(o.sell_price), Number(o.paid_amount) + add);
   const fullPaid = newPaid >= Number(o.sell_price);
@@ -204,10 +236,27 @@ function sendWhatsAppReminder(id) {
 
 function editOrder(id) {
   const o = orders.find(x => x.id === id); if (!o) return;
+  const r = recipients.find(x => x.id === (o.customs_recipient_id || o.recipient_id));
   $("editOrderId").value = o.id;
-  const set = { productName: o.product_name, storePlatform: o.store_platform, productNote: o.product_note, customerName: o.customer_name, customerPhone: o.customer_phone,
-    recipientSelect: o.recipient_id || "", orderStatus: o.status, sellPrice: o.sell_price, paidAmount: o.paid_amount, costPrice: o.cost_price, cargoFee: o.cargo_fee, cargoCurrency: o.cargo_currency };
-  Object.entries(set).forEach(([k, v]) => $(k).value = v ?? "");
+  const set = {
+    productName: o.product_name,
+    storePlatform: o.store_platform,
+    productNote: o.product_note,
+    customerName: o.customer_name,
+    customerPhone: o.customer_phone,
+    recipientSelect: o.customs_recipient_id || o.recipient_id || "",
+    cargoCompany: o.cargo_company || "",
+    cargoRecipient: o.cargo_recipient || o.recipient || "",
+    customsFullname: o.customs_fullname || r?.name || "",
+    customsFin: o.customs_fin || r?.fin || "",
+    orderStatus: o.status,
+    sellPrice: o.sell_price,
+    paidAmount: o.paid_amount,
+    costPrice: o.cost_price,
+    cargoFee: o.cargo_fee,
+    cargoCurrency: o.cargo_currency
+  };
+  Object.entries(set).forEach(([k, v]) => { if ($(k)) $(k).value = v ?? ""; });
   $("formTitleText").innerText = "✏️ Sifarişi redaktə et"; $("nextIdPreview").innerText = orderNo(o);
   $("submitOrderBtn").innerText = "Dəyişiklikləri Saxla"; $("cancelEditBtn").classList.remove("hidden");
   calculateProfit(); switchTab("dashboard"); window.scrollTo({ top: 0, behavior: "smooth" });
@@ -229,7 +278,12 @@ const STATUS_CLR = {
 };
 
 function orderCardHTML(o) {
-  const r = recipients.find(x => x.id === o.recipient_id), d = debtOf(o), p = profitOf(o);
+  const r = recipients.find(x => x.id === (o.customs_recipient_id || o.recipient_id));
+  const cName = o.customs_fullname || r?.name || "";
+  const cFin = o.customs_fin || r?.fin || "";
+  const cargoRec = o.cargo_recipient || o.recipient || "";
+  const cargoComp = o.cargo_company || "";
+  const d = debtOf(o), p = profitOf(o);
   const statusOpts = ORDER_STATUSES.map(s => `<option value="${s}" ${o.status === s ? "selected" : ""}>${s}</option>`).join("");
   return `<div class="bg-slate-50/70 hover:bg-white border border-slate-200/90 rounded-2xl p-3.5 space-y-2.5 transition shadow-2xs">
     <div class="flex justify-between items-start gap-2">
@@ -242,7 +296,8 @@ function orderCardHTML(o) {
         <div class="text-xs font-extrabold text-slate-900 truncate">${esc(o.product_name)}${o.store_platform ? ` <span class="font-semibold text-slate-500">(${esc(o.store_platform)})</span>` : ""}</div>
         ${o.product_note ? `<div class="text-[11px] text-slate-500">${esc(o.product_note)}</div>` : ""}
         <div class="text-[11px] text-slate-700 font-medium">${esc(o.customer_name)} · <span class="font-mono text-slate-500">+994 ${esc(o.customer_phone)}</span></div>
-        ${r ? `<div class="text-[10px] text-slate-500">🛃 ${esc(r.name)} (${esc(r.fin)})</div>` : ""}
+        ${(cargoComp || cargoRec) ? `<div class="text-[10px] text-slate-500">🚚 ${esc([cargoComp, cargoRec].filter(Boolean).join(" · "))}</div>` : ""}
+        ${(cName || cFin) ? `<div class="text-[10px] text-slate-500">🛃 ${esc(cName)}${cFin ? ` (${esc(cFin)})` : ""}</div>` : ""}
       </div>
       <div class="flex items-center gap-1 shrink-0">
         <button type="button" data-wa="${o.id}" class="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/70 rounded-xl text-[11px] font-bold cursor-pointer" title="WhatsApp yaz">💬 WA</button>
@@ -272,7 +327,7 @@ function renderDashboardOrders() {
   const q = ($("dashSearchInput")?.value || "").trim().toLowerCase();
   const st = $("dashFilterStatus")?.value || "";
   const list = orders.filter(o =>
-    (!q || [o.customer_name, o.customer_phone, o.product_name, orderNo(o)].some(v => String(v || "").toLowerCase().includes(q))) &&
+    (!q || [o.customer_name, o.customer_phone, o.product_name, o.cargo_company, o.cargo_recipient, o.customs_fullname, o.customs_fin, orderNo(o)].some(v => String(v || "").toLowerCase().includes(q))) &&
     (!st || (st === "DEBT_ONLY" ? debtOf(o) > 0 : o.status === st))
   );
   if ($("dashOrdersCountBadge")) $("dashOrdersCountBadge").innerText = `${list.length} sifariş`;
@@ -282,8 +337,9 @@ function renderDashboardOrders() {
 function updateOrdersUI() {
   const q = $("searchInput").value.trim().toLowerCase(), st = $("filterStatus").value, rc = $("filterRecipient").value, dt = $("filterDate").value;
   const list = orders.filter(o =>
-    (!q || [o.customer_name, o.customer_phone, o.product_name, orderNo(o)].some(v => String(v || "").toLowerCase().includes(q))) &&
-    (!st || (st === "DEBT_ONLY" ? debtOf(o) > 0 : o.status === st)) && (!rc || o.recipient_id === rc) &&
+    (!q || [o.customer_name, o.customer_phone, o.product_name, o.cargo_company, o.cargo_recipient, o.customs_fullname, o.customs_fin, orderNo(o)].some(v => String(v || "").toLowerCase().includes(q))) &&
+    (!st || (st === "DEBT_ONLY" ? debtOf(o) > 0 : o.status === st)) &&
+    (!rc || (o.customs_recipient_id || o.recipient_id) === rc) &&
     (!dt || new Date(o.created_at).toLocaleDateString("sv") === dt));
   $("ordersCountBadge").innerText = `${list.length} sifariş`;
   $("ordersTotalSumBadge").innerText = list.reduce((s, o) => s + Number(o.sell_price), 0).toFixed(2) + " ₼";
@@ -320,7 +376,7 @@ async function addPackageExpensePrompt() {
 
 // ---------- Gömrük ----------
 function usedUsd(rid) {
-  return orders.filter(o => o.recipient_id === rid && sameMonth(o.created_at)).reduce((s, o) => s + Number(o.cost_price), 0) / (S().usd || 1);
+  return orders.filter(o => (o.customs_recipient_id || o.recipient_id) === rid && sameMonth(o.created_at)).reduce((s, o) => s + Number(o.cost_price), 0) / (S().usd || 1);
 }
 
 function openCustomsModal() {
@@ -399,10 +455,30 @@ async function savePackageStock() {
 function exportToCSV() {
   if (typeof XLSX === "undefined") return showToast("Excel kitabxanası yüklənmədi.");
   const dt = x => new Date(x.created_at).toLocaleDateString("az");
-  const ords = orders.map(o => { const r = recipients.find(x => x.id === o.recipient_id) || {}; return {
-    "№": orderNo(o), "Tarix": dt(o), "Məhsul": o.product_name, "Mağaza": o.store_platform, "Qeyd/Ölçü/Rəng": o.product_note, "Müştəri": o.customer_name,
-    "Nömrə": "+994" + o.customer_phone, "Gömrük şəxsi": r.name, "FİN": r.fin, "Status": o.status, "Satış (₼)": +o.sell_price, "Alınan (₼)": +o.paid_amount,
-    "Maya (₼)": +o.cost_price, "Kargo": +o.cargo_fee, "Valyuta": o.cargo_currency, "Qalıq borc (₼)": debtOf(o), "Mənfəət (₼)": +profitOf(o).toFixed(2) }; });
+  const ords = orders.map(o => {
+    const r = recipients.find(x => x.id === (o.customs_recipient_id || o.recipient_id)) || {};
+    return {
+      "№": orderNo(o),
+      "Tarix": dt(o),
+      "Məhsul": o.product_name,
+      "Mağaza": o.store_platform,
+      "Qeyd/Ölçü/Rəng": o.product_note,
+      "Müştəri": o.customer_name,
+      "Nömrə": "+994" + o.customer_phone,
+      "Kargo şirkəti": o.cargo_company || "",
+      "Kargo alan": o.cargo_recipient || o.recipient || "",
+      "Gömrük şəxsi": o.customs_fullname || r.name || "",
+      "FİN": o.customs_fin || r.fin || "",
+      "Status": o.status,
+      "Satış (₼)": +o.sell_price,
+      "Alınan (₼)": +o.paid_amount,
+      "Maya (₼)": +o.cost_price,
+      "Kargo": +o.cargo_fee,
+      "Valyuta": o.cargo_currency,
+      "Qalıq borc (₼)": debtOf(o),
+      "Mənfəət (₼)": +profitOf(o).toFixed(2)
+    };
+  });
   const exps = expenses.map(x => ({ "Tarix": dt(x), "Kateqoriya": x.category, "Açıqlama": x.title, "Məbləğ (₼)": +x.amount }));
   if (!ords.length && !exps.length) return showToast("Export üçün məlumat yoxdur.");
   const wb = XLSX.utils.book_new();
