@@ -102,6 +102,17 @@ function closeCustomsPanel() {
   if (modal) modal.classList.add("hidden");
 }
 
+function openCustomsModal() {
+  openCustomsPanel();
+}
+
+function closeCustomsModal() {
+  closeCustomsPanel();
+}
+
+window.openCustomsModal = openCustomsModal;
+window.closeCustomsModal = closeCustomsModal;
+
 function bindGlobalEvents() {
   if (bindGlobalEvents._done) return;
   bindGlobalEvents._done = true;
