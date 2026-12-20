@@ -103,7 +103,7 @@
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input type="text" id="dashSearchInput" oninput="renderDashboardOrders()" placeholder="🔍 Müştəri, nömrə və ya məhsul axtar..." class="inp">
+          <input type="text" id="dashSearchInput" oninput="renderDashboardOrders()" placeholder="🔍 Müştəri, nömrə, kargo və ya məhsul axtar..." class="inp">
           <select id="dashFilterStatus" onchange="renderDashboardOrders()" class="inp font-semibold">
             <option value="">Bütün Statuslar</option>
             <option value="Sifariş gözləyir">Sifariş gözləyir</option>
@@ -137,8 +137,9 @@
               </div>
             </div>
           </div>
+
           <div class="grid grid-cols-2 gap-2.5">
-            <div><label class="lbl">Gömrük Şəxsi (Alan)</label><select id="recipientSelect" class="inp"></select></div>
+            <div><label class="lbl">Gömrük Şəxsi (Seçim)</label><select id="recipientSelect" class="inp"></select></div>
             <div><label class="lbl">Sifariş Statusu</label>
               <select id="orderStatus" onchange="calculateProfit()" class="inp font-semibold">
                 <option value="Sifariş gözləyir">Sifariş gözləyir</option>
@@ -147,6 +148,16 @@
                 <option value="Təhvil verildi">Təhvil verildi</option>
               </select>
             </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div><label class="lbl">Kargo Şirkəti</label><input type="text" id="cargoCompany" class="inp" placeholder="Məs: Kango, Koli, Trendyol"></div>
+            <div><label class="lbl">Kargo Alan (Koli/Ad)</label><input type="text" id="cargoRecipient" class="inp" placeholder="Məs: Orxan koli"></div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div><label class="lbl">Gömrük Ad-Soyad</label><input type="text" id="customsFullname" class="inp" placeholder="Avtomatik və ya əllə"></div>
+            <div><label class="lbl">FİN Kod</label><input type="text" id="customsFin" maxlength="7" class="inp uppercase font-mono" placeholder="1ABC234"></div>
           </div>
 
           <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 space-y-2.5">
