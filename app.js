@@ -82,73 +82,35 @@ async function onGlobalMonthChange(valMonth) {
   renderAll();
 }
 
-function findCustomsModal() {
-  return (
-    $("customsModal") ||
-    $("modalCustoms") ||
-    $("customsDrawer") ||
-    document.querySelector('[id*="customs" i][class*="modal" i], [id*="customs" i][class*="fixed" i], [data-customs-modal]')
-  );
-}
-
-function openCustomsPanel() {
+function openCustomsModal() {
+  const modal = $("trackerModal");
+  if (!modal) return;
+  const isOpen = !modal.classList.contains("hidden");
+  if (isOpen) {
+    modal.classList.add("hidden");
+    return;
+  }
+  modal.classList.remove("hidden");
   const ym = S().customsMonth || (activeGlobalMonth() === "ALL" ? getAvailableMonths()[0] : activeGlobalMonth());
-  const modal = findCustomsModal();
-  if (modal) {
-    modal.classList.remove("hidden");
-    modal.style.display = "flex";
-    modal.style.visibility = "visible";
-    modal.style.opacity = "1";
-    modal.style.zIndex = "9999";
-  }
-  const section = $("customsSection") || $("customsList")?.closest("section, div");
-  if (section) {
-    section.classList.remove("hidden");
-    if (!modal) section.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
   renderCustomsList(ym);
 }
 
-function closeCustomsPanel() {
-  const modal = findCustomsModal();
-  if (modal) {
-    modal.classList.add("hidden");
-    modal.style.display = "none";
-  }
+function closeCustomsModal() {
+  $("trackerModal")?.classList.add("hidden");
 }
 
-function openCustomsModal() { openCustomsPanel(); }
-function closeCustomsModal() { closeCustomsPanel(); }
-window.openCustomsModal = openCustomsModal;
-window.closeCustomsModal = closeCustomsModal;
+function bindEvents() {
+  if (bindEvents._done) return;
+  bindEvents._done = true;
 
-function bindGlobalEvents() {
-  if (bindGlobalEvents._done) return;
-  bindGlobalEvents._done = true;
-
-  $("globalMonthSelect")?.addEventListener("change", e => onGlobalMonthChange(e.target.value));
   $("customsMonthSelect")?.addEventListener("change", e => {
     const ym = e.target.value;
     saveSettings({ ...S(), customsMonth: ym });
     renderCustomsList(ym);
   });
-  $("orderForm")?.addEventListener("submit", saveOrder);
-  $("cancelEditBtn")?.addEventListener("click", resetOrderForm);
-  $("exportExcelBtn")?.addEventListener("click", exportMultiSheetExcel);
 
-  ["sellPrice", "costPrice", "cargoFee", "cargoCurrency"].forEach(id => {
-    $(id)?.addEventListener("input", calculateProfit);
-    $(id)?.addEventListener("change", calculateProfit);
-  });
-
-  ["dashSearchInput", "dashFilterStatus"].forEach(id => {
-    $(id)?.addEventListener("input", renderDashboardOrders);
-    $(id)?.addEventListener("change", renderDashboardOrders);
-  });
-
-  ["searchInput", "filterStatus", "filterRecipient", "filterDate"].forEach(id => {
-    $(id)?.addEventListener("input", updateOrdersUI);
-    $(id)?.addEventListener("change", updateOrdersUI);
+  $("trackerModal")?.addEventListener("click", e => {
+    if (e.target === $("trackerModal")) closeCustomsModal();
   });
 
   document.addEventListener("change", async e => {
@@ -160,19 +122,6 @@ function bindGlobalEvents() {
   });
 
   document.addEventListener("click", async e => {
-    if (e.target.closest('#openCustomsModalBtn, #customsBtn, #btnCustoms, [data-open-customs], [onclick*="openCustomsModal"]')) {
-      e.preventDefault();
-      return openCustomsPanel();
-    }
-    if (e.target.closest("#closeCustomsModalBtn, #closeCustomsBtn, [data-close-customs]")) {
-      e.preventDefault();
-      return closeCustomsPanel();
-    }
-    const modal = findCustomsModal();
-    if (modal && !modal.classList.contains("hidden") && e.target === modal) {
-      return closeCustomsPanel();
-    }
-
     const waBtn = e.target.closest("[data-wa]");
     if (waBtn) return sendWhatsAppReminder(waBtn.dataset.wa);
 
@@ -194,7 +143,7 @@ function bindGlobalEvents() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  bindGlobalEvents();
+  bindEvents();
   switchTab("dashboard");
   calculateProfit();
   renderHeader();
@@ -291,16 +240,8 @@ function renderAll() {
 function fillRecipientSelects() {
   const opts = recipients.map(r => `<option value="${esc(r.id)}">${esc(r.name)} (${esc(r.fin)})</option>`).join("");
   const a = $("recipientSelect"), b = $("filterRecipient");
-  if (a) {
-    const va = a.value;
-    a.innerHTML = `<option value="">— seçilməyib —</option>` + opts;
-    a.value = va;
-  }
-  if (b) {
-    const vb = b.value;
-    b.innerHTML = `<option value="">Gömrük Şəxsi</option>` + opts;
-    b.value = vb;
-  }
+  if (a) { const va = a.value; a.innerHTML = `<option value="">— seçilməyib —</option>` + opts; a.value = va; }
+  if (b) { const vb = b.value; b.innerHTML = `<option value="">Gömrük Şəxsi</option>` + opts; b.value = vb; }
 }
 
 function calculateProfit() {
@@ -578,12 +519,12 @@ function usedUsdForMonth(rid, ym) {
 }
 
 function renderCustomsList(activeMonth) {
-  const sel = $("customsMonthSelect");
-  if (!sel || !$("customsList")) return;
+  const sel = $("customsMonthSelect"), listEl = $("recipientsList");
+  if (!sel || !listEl) return;
   const months = getAvailableMonths();
   const ym = months.includes(activeMonth) ? activeMonth : months[0];
   sel.innerHTML = months.map(m => `<option value="${m}" ${m === ym ? "selected" : ""}>${m}</option>`).join("");
-  $("customsList").innerHTML = recipients.length ? recipients.map(r => {
+  listEl.innerHTML = recipients.length ? recipients.map(r => {
     const u = usedUsdForMonth(r.id, ym);
     const pct = Math.min(100, (u.usd / LIMIT_USD) * 100);
     return `<div class="bg-slate-50 border rounded-2xl p-3 space-y-1.5">
@@ -600,47 +541,101 @@ function renderCustomsList(activeMonth) {
 }
 
 function renderRecipientsSettings() {
-  if (!$("recipientsSettingsList")) return;
-  $("recipientsSettingsList").innerHTML = recipients.map(r => `<div class="text-xs py-1 border-b last:border-0">${esc(r.name)} · <span class="font-mono">${esc(r.fin)}</span></div>`).join("");
+  if (!$("settingsRecipientsList")) return;
+  $("settingsRecipientsList").innerHTML = recipients.map(r => `<div class="text-xs py-1 border-b last:border-0">${esc(r.name)} · <span class="font-mono">${esc(r.fin)}</span></div>`).join("");
 }
 
 function fillSettings() {
   const s = S();
-  if ($("rateUsd")) $("rateUsd").value = s.usd;
-  if ($("rateEur")) $("rateEur").value = s.eur;
-  if ($("rateCny")) $("rateCny").value = s.cny;
-  if ($("pkgCost")) $("pkgCost").value = s.pkgCost;
-  if ($("pkgStock")) $("pkgStock").value = s.pkgStock;
+  if ($("usdRate")) $("usdRate").value = s.usd;
+  if ($("eurRate")) $("eurRate").value = s.eur;
+  if ($("cnyRate")) $("cnyRate").value = s.cny;
+  if ($("settingsPackageCost")) $("settingsPackageCost").value = s.pkgCost;
+  if ($("settingsPackageStock")) $("settingsPackageStock").value = s.pkgStock;
+  const p = getPrefs().profile || {};
+  if ($("settingsName")) $("settingsName").value = p.first_name || "";
+  if ($("settingsSurname")) $("settingsSurname").value = p.last_name || "";
+  if ($("settingsCompanyName")) $("settingsCompanyName").value = p.company || "";
 }
 
-function exportMultiSheetExcel() {
+async function addRecipientFromSettings() {
+  const name = val("settingsNewRecipientName");
+  const fin = val("settingsNewRecipientFin").toUpperCase();
+  if (!name || fin.length !== 7) return showToast("Ad və 7 simvolluq FİN daxil edin!");
+  const { error } = await _supabase.from("recipients").insert({ name, fin });
+  if (error) return showToast("Xəta: " + error.message);
+  $("settingsNewRecipientName").value = "";
+  $("settingsNewRecipientFin").value = "";
+  showToast("Gömrük şəxsi əlavə olundu!");
+  loadData();
+}
+
+async function savePackageStock() {
+  await saveSettings({
+    ...S(),
+    usd: num("usdRate") || 1.7,
+    eur: num("eurRate") || 1.85,
+    cny: num("cnyRate") || 0.24,
+    pkgCost: num("settingsPackageCost") || 0.15,
+    pkgStock: parseInt($("settingsPackageStock")?.value, 10) || 0
+  });
+  showToast("Ayarlar saxlandı!");
+  renderAll();
+}
+
+function saveProfileSettings() {
+  setPrefs({
+    profile: {
+      ...(getPrefs().profile || {}),
+      first_name: val("settingsName"),
+      last_name: val("settingsSurname"),
+      company: val("settingsCompanyName"),
+      avatar_url: pendingAvatar !== undefined ? pendingAvatar : (getPrefs().profile || {}).avatar_url || ""
+    }
+  });
+  pendingAvatar = undefined;
+  renderHeader();
+  showToast("Profil yeniləndi!");
+}
+
+function previewSettingsAvatar(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingAvatar = reader.result;
+    $("settingsAvatarPreview")?.classList.remove("hidden");
+    $("settingsAvatarPlaceholder")?.classList.add("hidden");
+    if ($("settingsAvatarPreview")) $("settingsAvatarPreview").src = reader.result;
+    $("removeAvatarBtn")?.classList.remove("hidden");
+  };
+  reader.readAsDataURL(file);
+}
+
+function removeAvatar() {
+  pendingAvatar = "";
+  $("settingsAvatarPreview")?.classList.add("hidden");
+  $("settingsAvatarPlaceholder")?.classList.remove("hidden");
+  $("removeAvatarBtn")?.classList.add("hidden");
+}
+
+function exportToCSV() {
   if (typeof XLSX === "undefined") return showToast("XLSX kitabxanası tapılmadı.");
   const wb = XLSX.utils.book_new();
   const months = getAvailableMonths();
   const rowOf = o => ({
-    ID: o.id,
-    No: orderNo(o),
-    Ay: monthKeyOf(o.created_at),
-    Müştəri: o.customer_name || "",
-    Məhsul: o.product_name || "",
-    Kargo: o.cargo_company || "",
-    Gömrük: o.customs_fullname || "",
-    FİN: o.customs_fin || "",
-    Status: o.status || "",
-    Maya: Number(o.cost_price || 0),
-    Satış: Number(o.sell_price || 0),
-    Ödənilib: Number(o.paid_amount || 0),
-    Borc: debtOf(o),
-    Mənfəət: profitOf(o)
+    ID: o.id, No: orderNo(o), Ay: monthKeyOf(o.created_at), Müştəri: o.customer_name || "",
+    Məhsul: o.product_name || "", Kargo: o.cargo_company || "", Gömrük: o.customs_fullname || "",
+    FİN: o.customs_fin || "", Status: o.status || "", Maya: Number(o.cost_price || 0),
+    Satış: Number(o.sell_price || 0), Ödənilib: Number(o.paid_amount || 0),
+    Borc: debtOf(o), Mənfəət: profitOf(o)
   });
 
   const summary = months.map(m => {
     const mo = orders.filter(o => monthKeyOf(o.created_at) === m);
     const mx = expenses.filter(x => monthKeyOf(x.created_at) === m);
     return {
-      Ay: m,
-      Sifariş: mo.length,
-      Gömrüksüz: mo.filter(o => !recipientIdOf(o)).length,
+      Ay: m, Sifariş: mo.length, Gömrüksüz: mo.filter(o => !recipientIdOf(o)).length,
       Satış: mo.reduce((s, o) => s + Number(o.sell_price || 0), 0),
       Maya: mo.reduce((s, o) => s + Number(o.cost_price || 0), 0),
       Borc: mo.reduce((s, o) => s + debtOf(o), 0),
@@ -655,4 +650,20 @@ function exportMultiSheetExcel() {
     Ay: monthKeyOf(x.created_at), Kateqoriya: x.category, Başlıq: x.title, Məbləğ: Number(x.amount || 0)
   }))), "Xərclər");
   XLSX.writeFile(wb, "balansist_hesabat.xlsx");
+}
+
+function exportBackupData() {
+  const blob = new Blob([JSON.stringify({ orders, expenses, recipients, prefs: getPrefs() }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `balansist_backup_${currentMonthKey()}.json`;
+  a.click();
+}
+
+async function importBackupData(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const data = JSON.parse(await file.text());
+  if (data.prefs) localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(data.prefs));
+  showToast("Backup oxundu (bazaya yazmaq üçün ayrıca yoxla).");
 }
