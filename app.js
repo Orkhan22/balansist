@@ -45,6 +45,33 @@ async function saveSettings(obj) {
   return true;
 }
 
+function getAvailableMonths() {
+  const set = new Set([currentMonthKey()]);
+  orders.forEach(o => { const k = monthKeyOf(o.created_at); if (k) set.add(k); });
+  expenses.forEach(x => { const k = monthKeyOf(x.created_at); if (k) set.add(k); });
+  return [...set].sort().reverse();
+}
+
+function activeGlobalMonth() {
+  const m = getPrefs().globalMonth || "ALL";
+  return m || "ALL";
+}
+
+function syncMonthSelect() {
+  const sel = $("globalMonthSelect");
+  if (!sel) return;
+  const current = activeGlobalMonth();
+  const months = getAvailableMonths();
+  sel.innerHTML = `<option value="ALL">Hamısı</option>` + months.map(m => `<option value="${m}">${m}</option>`).join("");
+  sel.value = [...sel.options].some(o => o.value === current) ? current : "ALL";
+}
+
+async function onGlobalMonthChange(valMonth) {
+  setPrefs({ globalMonth: valMonth });
+  if (valMonth !== "ALL") await saveSettings({ ...S(), customsMonth: valMonth });
+  renderAll();
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   switchTab("dashboard");
   calculateProfit();
@@ -67,8 +94,8 @@ function renderHeader() {
   if (av) $("appUserAvatarImg").src = av;
 }
 
-const TAB_ON = "flex-1 md:flex-initial px-3 py-1.5 text-[11px] font-bold rounded-xl bg-indigo-600 text-white cursor-pointer";
-const TAB_OFF = "flex-1 md:flex-initial px-3 py-1.5 text-[11px] font-bold text-slate-600 rounded-xl cursor-pointer";
+const TAB_ON = "px-3 py-1.5 text-xs font-extrabold rounded-xl bg-indigo-600 text-white shadow-xs cursor-pointer";
+const TAB_OFF = "px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 rounded-xl cursor-pointer";
 function switchTab(tab) {
   ["dashboard", "orders", "expenses", "settings"].forEach(t => {
     const N = t[0].toUpperCase() + t.slice(1);
@@ -95,19 +122,22 @@ async function loadData() {
 }
 
 function renderAll() {
-  const activeMonth = S().customsMonth || currentMonthKey();
-  const mo = orders.filter(o => monthKeyOf(o.created_at) === activeMonth);
-  const turn = mo.reduce((s, o) => s + Number(o.sell_price), 0);
-  const totProfit = orders.reduce((s, o) => s + profitOf(o), 0);
-  const totExp = expenses.reduce((s, x) => s + Number(x.amount), 0);
+  syncMonthSelect();
+  const gm = activeGlobalMonth();
+  const scopedOrders = gm === "ALL" ? orders : orders.filter(o => monthKeyOf(o.created_at) === gm);
+  const scopedExpenses = gm === "ALL" ? expenses : expenses.filter(x => monthKeyOf(x.created_at) === gm);
+
+  const turn = scopedOrders.reduce((s, o) => s + Number(o.sell_price || 0), 0);
+  const totProfit = scopedOrders.reduce((s, o) => s + profitOf(o), 0);
+  const totExp = scopedExpenses.reduce((s, x) => s + Number(x.amount || 0), 0);
   const net = totProfit - totExp;
 
   $("statTotalTurnover").innerText = fmt(turn);
-  $("statTurnoverBadge").innerText = `${activeMonth} dövriyyəsi`;
+  $("statTurnoverBadge").innerText = gm === "ALL" ? "Bütün dövr" : `${gm} dövriyyəsi`;
   $("statNetProfit").innerText = fmt(net);
-  $("statNetProfit").className = "text-lg font-black num mt-1 " + (net < 0 ? "text-rose-600" : "text-indigo-600");
-  $("statTotalCost").innerText = fmt(orders.reduce((s, o) => s + Number(o.cost_price), 0));
-  $("statTotalDebt").innerText = fmt(orders.reduce((s, o) => s + debtOf(o), 0));
+  $("statNetProfit").className = "text-lg font-black num " + (net < 0 ? "text-rose-600" : "text-indigo-600");
+  $("statTotalCost").innerText = fmt(scopedOrders.reduce((s, o) => s + Number(o.cost_price || 0), 0));
+  $("statTotalDebt").innerText = fmt(scopedOrders.reduce((s, o) => s + debtOf(o), 0));
   $("statTotalExpenses").innerText = fmt(totExp);
 
   const stock = S().pkgStock;
@@ -158,7 +188,7 @@ async function saveOrder(e) {
     customs_fullname: recObj?.name || null,
     customs_fin: recObj?.fin || null,
     cargo_company: cargoCompanyVal,
-    cargo_recipient: recObj?.name || null,
+    cargo_recipient: recObj?.name || val("cargoRecipient") || null,
     status: $("orderStatus").value,
     sell_price: num("sellPrice"),
     paid_amount: num("paidAmount"),
@@ -229,6 +259,7 @@ function editOrder(id) {
     productName: o.product_name, storePlatform: o.store_platform, productNote: o.product_note,
     customerName: o.customer_name, customerPhone: o.customer_phone,
     recipientSelect: recipientIdOf(o), cargoCompany: o.cargo_company || "",
+    cargoRecipient: o.cargo_recipient || "",
     orderStatus: o.status, sellPrice: o.sell_price, paidAmount: o.paid_amount,
     costPrice: o.cost_price, cargoFee: o.cargo_fee, cargoCurrency: o.cargo_currency
   };
@@ -294,9 +325,11 @@ function orderCardHTML(o) {
 }
 
 function renderDashboardOrders() {
+  const gm = activeGlobalMonth();
   const q = ($("dashSearchInput")?.value || "").trim().toLowerCase();
   const st = $("dashFilterStatus")?.value || "";
   const list = orders.filter(o =>
+    (gm === "ALL" || monthKeyOf(o.created_at) === gm) &&
     (!q || [o.customer_name, o.customer_phone, o.product_name, o.cargo_company, o.customs_fullname, o.customs_fin, orderNo(o)].some(v => String(v || "").toLowerCase().includes(q))) &&
     (!st || (st === "DEBT_ONLY" ? debtOf(o) > 0 : o.status === st))
   );
@@ -305,8 +338,10 @@ function renderDashboardOrders() {
 }
 
 function updateOrdersUI() {
+  const gm = activeGlobalMonth();
   const q = $("searchInput").value.trim().toLowerCase(), st = $("filterStatus").value, rc = $("filterRecipient").value, dt = $("filterDate").value;
   const list = orders.filter(o =>
+    (gm === "ALL" || monthKeyOf(o.created_at) === gm) &&
     (!q || [o.customer_name, o.customer_phone, o.product_name, o.cargo_company, o.customs_fullname, o.customs_fin, orderNo(o)].some(v => String(v || "").toLowerCase().includes(q))) &&
     (!st || (st === "DEBT_ONLY" ? debtOf(o) > 0 : o.status === st)) &&
     (!rc || recipientIdOf(o) === rc) &&
@@ -317,8 +352,10 @@ function updateOrdersUI() {
 }
 
 function renderExpenses() {
-  $("expensesTotalBadge").innerText = "Cəmi: " + expenses.reduce((s, x) => s + Number(x.amount), 0).toFixed(2) + " ₼";
-  $("expensesFullListContainer").innerHTML = expenses.length ? expenses.map(x => `
+  const gm = activeGlobalMonth();
+  const list = gm === "ALL" ? expenses : expenses.filter(x => monthKeyOf(x.created_at) === gm);
+  $("expensesTotalBadge").innerText = "Cəmi: " + list.reduce((s, x) => s + Number(x.amount), 0).toFixed(2) + " ₼";
+  $("expensesFullListContainer").innerHTML = list.length ? list.map(x => `
     <div class="flex items-center justify-between gap-2 bg-slate-50 border rounded-2xl px-3.5 py-2.5">
       <div><div class="text-xs font-bold">${esc(x.title)}</div>
         <div class="text-[11px] text-slate-500">${esc(x.category)} · <strong class="num">${fmt(x.amount)}</strong> · ${new Date(x.created_at).toLocaleDateString("az")}</div></div>
@@ -352,7 +389,7 @@ function usedUsdForMonth(rid, ym) {
 }
 
 function renderCustomsList(activeMonth) {
-  const months = [...new Set([currentMonthKey(), "2026-11", ...orders.map(o => monthKeyOf(o.created_at)).filter(Boolean)])].sort().reverse();
+  const months = getAvailableMonths();
   $("customsMonthSelect").innerHTML = months.map(ym => `<option value="${ym}" ${ym === activeMonth ? "selected" : ""}>${ym}</option>`).join("");
 
   $("recipientsList").innerHTML = recipients.length ? recipients.map(r => {
@@ -379,7 +416,11 @@ function renderCustomsList(activeMonth) {
 
 function openCustomsModal() {
   const m = $("trackerModal"); m.classList.toggle("hidden");
-  if (!m.classList.contains("hidden")) renderCustomsList(S().customsMonth || currentMonthKey());
+  if (!m.classList.contains("hidden")) {
+    const gm = activeGlobalMonth();
+    const targetMonth = gm !== "ALL" ? gm : (S().customsMonth || currentMonthKey());
+    renderCustomsList(targetMonth);
+  }
 }
 
 function renderRecipientsSettings() {
@@ -433,21 +474,59 @@ async function savePackageStock() {
 function exportToCSV() {
   if (typeof XLSX === "undefined") return showToast("XLSX yüklənmədi.");
   const dt = x => new Date(x.created_at).toLocaleDateString("az");
-  const ords = orders.map(o => {
+  const mapOrder = o => {
     const r = recipients.find(x => x.id === recipientIdOf(o)) || {};
     return {
       "№": orderNo(o), "Tarix": dt(o), "Məhsul": o.product_name, "Mağaza": o.store_platform,
-      "Müştəri": o.customer_name, "Nömrə": "+994" + o.customer_phone,
+      "Qeyd": o.product_note, "Müştəri": o.customer_name, "Nömrə": "+994" + o.customer_phone,
       "Gömrük şəxsi": o.customs_fullname || r.name || "", "FİN": o.customs_fin || r.fin || "",
-      "Kargo": o.cargo_company || "", "Status": o.status, "Satış (₼)": +o.sell_price,
-      "Ödənilib (₼)": +o.paid_amount, "Maya (₼)": +o.cost_price, "Borc (₼)": debtOf(o), "Mənfəət (₼)": +profitOf(o).toFixed(2)
+      "Kargo": o.cargo_company || "", "Status": o.status,
+      "Satış (₼)": +o.sell_price, "Ödənilib (₼)": +o.paid_amount, "Maya (₼)": +o.cost_price,
+      "Kargo haqqı": +o.cargo_fee, "Valyuta": o.cargo_currency,
+      "Borc (₼)": +debtOf(o).toFixed(2), "Mənfəət (₼)": +profitOf(o).toFixed(2)
+    };
+  };
+
+  const months = getAvailableMonths();
+  const wb = XLSX.utils.book_new();
+
+  // 1) Xülasə (ay-ay + cəmi)
+  const summary = months.map(ym => {
+    const mo = orders.filter(o => monthKeyOf(o.created_at) === ym);
+    const me = expenses.filter(x => monthKeyOf(x.created_at) === ym);
+    const turnover = mo.reduce((s, o) => s + Number(o.sell_price || 0), 0);
+    const cost = mo.reduce((s, o) => s + Number(o.cost_price || 0), 0);
+    const debt = mo.reduce((s, o) => s + debtOf(o), 0);
+    const expSum = me.reduce((s, x) => s + Number(x.amount || 0), 0);
+    const gross = mo.reduce((s, o) => s + profitOf(o), 0);
+    return {
+      "Ay": ym, "Sifariş": mo.length, "Dövriyyə (₼)": +turnover.toFixed(2),
+      "Maya (₼)": +cost.toFixed(2), "Borc (₼)": +debt.toFixed(2),
+      "Xərc (₼)": +expSum.toFixed(2), "Xalis Mənfəət (₼)": +(gross - expSum).toFixed(2)
     };
   });
-  const exps = expenses.map(x => ({ "Tarix": dt(x), "Kateqoriya": x.category, "Açıqlama": x.title, "Məbləğ (₼)": +x.amount }));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ords), "Sifarişlər");
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(exps), "Xərclər");
-  XLSX.writeFile(wb, `balansist-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  summary.push({
+    "Ay": "CƏMİ", "Sifariş": orders.length,
+    "Dövriyyə (₼)": +orders.reduce((s, o) => s + Number(o.sell_price || 0), 0).toFixed(2),
+    "Maya (₼)": +orders.reduce((s, o) => s + Number(o.cost_price || 0), 0).toFixed(2),
+    "Borc (₼)": +orders.reduce((s, o) => s + debtOf(o), 0).toFixed(2),
+    "Xərc (₼)": +expenses.reduce((s, x) => s + Number(x.amount || 0), 0).toFixed(2),
+    "Xalis Mənfəət (₼)": +(orders.reduce((s, o) => s + profitOf(o), 0) - expenses.reduce((s, x) => s + Number(x.amount || 0), 0)).toFixed(2)
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), "Xülasə");
+
+  // 2) Hər ay üçün ayrı sheet
+  for (const ym of months) {
+    const mo = orders.filter(o => monthKeyOf(o.created_at) === ym).map(mapOrder);
+    if (mo.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(mo), ym.slice(0, 31));
+  }
+
+  // 3) Bütün sifarişlər + xərclər
+  if (orders.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(orders.map(mapOrder)), "Hamısı");
+  const exps = expenses.map(x => ({ "Ay": monthKeyOf(x.created_at), "Tarix": dt(x), "Kateqoriya": x.category, "Açıqlama": x.title, "Məbləğ (₼)": +x.amount }));
+  if (exps.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(exps), "Xərclər");
+
+  XLSX.writeFile(wb, `balansist-hesabat-${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
 function exportBackupData() {
@@ -478,6 +557,7 @@ document.addEventListener("change", async e => {
   if (sel) await quickChangeStatus(sel.dataset.status, sel.value);
   if (e.target?.id === "customsMonthSelect") {
     await saveSettings({ ...S(), customsMonth: e.target.value });
+    setPrefs({ globalMonth: e.target.value });
     renderCustomsList(e.target.value);
     renderAll();
   }
