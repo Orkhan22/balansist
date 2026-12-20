@@ -2,28 +2,37 @@
 const SUPABASE_URL = "https://tfeljeyagcvoahsocfpu.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRmZWxqZXlhZ2N2b2Foc29jZnB1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMyMTYyNTIsImV4cCI6MjEwODc5MjI1Mn0.29bfb_jAIeF0K1aL7OqqK14FpCOdoQQdEK06brME7fs";
 const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-const LIMIT_USD = 300, LOW_STOCK = 10;
+
+const LIMIT_USD = 300;
+const LOW_STOCK = 10;
 const ORDER_STATUSES = ["Sifariş gözləyir", "Sifariş olundu / Yolda", "Anbarda", "Təhvil verildi"];
 const LOCAL_PREFS_KEY = "balansist_local_prefs_v1";
 
-// Ləqəb / qısaldılmış ad xəritəsi (lazım deyilsə düzəlt və ya sil)
 const CARGO_ALIAS_MAP = {
   netis: "Natəvan",
+  natavan: "Natəvan",
   men: "Nərmin",
-  "men koli": "Nərmin",
-  "men kango": "Nərmin"
+  asmar: "Əsmər",
+  ismat: "İsmət",
+  resad: "Reşad"
 };
 
 let pendingAvatar;
-let orders = [], expenses = [], recipients = [];
+let orders = [], expenses = [], recipients = [], customsUsageRows = [];
 
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n || 0).toFixed(2) + " ₼";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const num = id => parseFloat($(id)?.value) || 0;
 const val = id => ($(id)?.value ?? "").trim();
-const sameMonth = (d, off = 0) => { const a = new Date(d), n = new Date(); n.setMonth(n.getMonth() - off); return a.getMonth() === n.getMonth() && a.getFullYear() === n.getFullYear(); };
 const orderNo = o => "#ORD-" + String(o.seq || 0).padStart(4, "0");
+
+function monthKeyOf(dateInput) {
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+const currentMonthKey = () => monthKeyOf(new Date());
 
 function getPrefs() {
   try { return JSON.parse(localStorage.getItem(LOCAL_PREFS_KEY) || "{}"); } catch { return {}; }
@@ -34,40 +43,36 @@ function setPrefs(patch) {
   return next;
 }
 
-// Ayarlar (valyuta, paket)
-const S = () => ({ usd: 1.7, eur: 1.85, cny: 0.24, pkgCost: 0.15, pkgStock: 50, ...(getPrefs().settings || {}) });
+const S = () => ({ usd: 1.7, eur: 1.85, cny: 0.24, pkgCost: 0.15, pkgStock: 50, customsMonth: currentMonthKey(), ...(getPrefs().settings || {}) });
 const rate = c => c === "AZN" ? 1 : (S()[c.toLowerCase()] || 0);
 const profitOf = o => Number(o.sell_price) - Number(o.cost_price) - Number(o.cargo_fee) * rate(o.cargo_currency);
 const debtOf = o => Math.max(0, Number(o.sell_price) - Number(o.paid_amount));
+const recipientIdOf = o => o.customs_recipient_id || o.recipient_id || "";
 
 async function saveSettings(obj) {
   setPrefs({ settings: obj });
   return true;
 }
 
-// ---------- Kargo & Az/Latın Uyğunlaşdırma ----------
+// ---------- Kargo & Ad Uyğunlaşdırma (tək sahə) ----------
 function detectCargoCompany(text = "") {
   const t = String(text).toLowerCase();
   if (t.includes("kango")) return "Kango";
   if (t.includes("koli")) return "Koli";
   if (t.includes("trendyol")) return "Trendyol";
+  if (t.includes("camex")) return "Camex";
+  if (t.includes("starex")) return "Starex";
+  if (t.includes("dynamex")) return "Dynamex";
   return "";
 }
 
 function normAzName(s = "") {
   return String(s)
     .toLowerCase()
-    .replace(/ə/g, "e")
-    .replace(/ğ/g, "g")
-    .replace(/[ıi̇]/g, "i")
-    .replace(/ö/g, "o")
-    .replace(/ü/g, "u")
-    .replace(/ç/g, "c")
-    .replace(/ş/g, "s")
-    .replace(/\b(koli|kango|trendyol|cargo|kargo|xala|xanim|bey)\b/g, " ")
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/ə/g, "e").replace(/ğ/g, "g").replace(/[ıi̇]/g, "i")
+    .replace(/ö/g, "o").replace(/ü/g, "u").replace(/ç/g, "c").replace(/ş/g, "s")
+    .replace(/\b(koli|kango|trendyol|cargo|kargo|camex|starex|dynamex|xala|xanim|bey)\b/g, " ")
+    .replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 }
 
 function similarityScore(a, b) {
@@ -79,35 +84,34 @@ function similarityScore(a, b) {
   return inter / Math.max(setA.size, setB.size);
 }
 
-function suggestFromCargoRecipient(rawText) {
-  const detectedCargo = detectCargoCompany(rawText);
-  if ($("cargoCompany") && !val("cargoCompany") && detectedCargo) {
-    $("cargoCompany").value = detectedCargo;
-  }
-
-  let q = normAzName(rawText);
-  if (!q || q === "men") return null;
-  if (CARGO_ALIAS_MAP[q]) q = normAzName(CARGO_ALIAS_MAP[q]);
-
+function matchRecipient(rawText) {
+  const rawNorm = normAzName(rawText);
+  if (!rawNorm) return null;
+  const mapped = CARGO_ALIAS_MAP[rawNorm] || CARGO_ALIAS_MAP[rawNorm.split(" ")[0]] || rawNorm;
+  const q = normAzName(mapped);
   let best = null;
   for (const r of recipients) {
-    const n = normAzName(r.name);
-    const score = similarityScore(q, n);
+    const score = similarityScore(q, normAzName(r.name));
     if (!best || score > best.score) best = { recipient: r, score };
-  }
-
-  if (best && best.score >= 0.72 && $("recipientSelect") && !$("recipientSelect").value) {
-    $("recipientSelect").value = best.recipient.id;
-    onRecipientChange(best.recipient.id);
   }
   return best && best.score >= 0.65 ? best : null;
 }
 
-function onRecipientChange(selectedId) {
-  const found = recipients.find(r => String(r.id) === String(selectedId));
-  if (!found) return;
-  if ($("customsFullname")) $("customsFullname").value = found.name || "";
-  if ($("customsFin")) $("customsFin").value = found.fin || "";
+function suggestFromText(rawText) {
+  const detectedCargo = detectCargoCompany(rawText);
+  if ($("cargoCompany") && !val("cargoCompany") && detectedCargo) {
+    $("cargoCompany").value = detectedCargo;
+  }
+  const match = matchRecipient(rawText);
+  if (match && match.score >= 0.72 && $("recipientSelect") && !$("recipientSelect").value) {
+    $("recipientSelect").value = match.recipient.id;
+  }
+  if ($("cargoMatchHint")) {
+    const parts = [];
+    if (detectedCargo) parts.push(`Kargo: ${detectedCargo}`);
+    if (match) parts.push(`${match.recipient.name} (${match.recipient.fin})`);
+    $("cargoMatchHint").textContent = parts.join(" · ");
+  }
 }
 
 // ---------- Başlanğıc ----------
@@ -118,14 +122,10 @@ document.addEventListener("DOMContentLoaded", () => {
   fillSettings();
   loadData();
 
-  $("recipientSelect")?.addEventListener("change", e => onRecipientChange(e.target.value));
-  $("cargoRecipient")?.addEventListener("input", e => suggestFromCargoRecipient(e.target.value));
+  $("cargoRecipient")?.addEventListener("input", e => suggestFromText(e.target.value));
 });
 
-function userAvatar() {
-  const p = getPrefs().profile || {};
-  return p.avatar_url || "";
-}
+function userAvatar() { return (getPrefs().profile || {}).avatar_url || ""; }
 
 function renderHeader() {
   const p = getPrefs().profile || {};
@@ -158,22 +158,24 @@ function showToast(text) {
 // ---------- Məlumat ----------
 async function loadData() {
   const q = t => _supabase.from(t).select("*").order("created_at", { ascending: false });
-  const [o, x, r] = await Promise.all([q("orders"), q("expenses"), q("recipients")]);
+  const [o, x, r, u] = await Promise.all([q("orders"), q("expenses"), q("recipients"), _supabase.from("v_customs_monthly_usage").select("*")]);
   const err = o.error || x.error || r.error;
   if (err) showToast("Baza xətası: " + err.message);
   orders = o.data || []; expenses = x.data || []; recipients = r.data || [];
+  customsUsageRows = u.error ? [] : (u.data || []);
   renderAll();
 }
 
 function renderAll() {
-  const mo = orders.filter(o => sameMonth(o.created_at)), po = orders.filter(o => sameMonth(o.created_at, 1));
-  const turn = mo.reduce((s, o) => s + Number(o.sell_price), 0), prev = po.reduce((s, o) => s + Number(o.sell_price), 0);
-  const totProfit = orders.reduce((s, o) => s + profitOf(o), 0), totExp = expenses.reduce((s, x) => s + Number(x.amount), 0);
-  const net = totProfit - totExp, pct = prev ? Math.round((turn - prev) / prev * 100) : (turn ? 100 : 0);
+  const activeMonth = S().customsMonth || currentMonthKey();
+  const mo = orders.filter(o => monthKeyOf(o.created_at) === activeMonth);
+  const turn = mo.reduce((s, o) => s + Number(o.sell_price), 0);
+  const totProfit = orders.reduce((s, o) => s + profitOf(o), 0);
+  const totExp = expenses.reduce((s, x) => s + Number(x.amount), 0);
+  const net = totProfit - totExp;
 
   $("statTotalTurnover").innerText = fmt(turn);
-  $("statTurnoverBadge").innerText = `${pct >= 0 ? "+" : ""}${pct}% keçən aya nisbətən`;
-  $("statTurnoverBadge").className = "text-[10px] font-bold " + (pct >= 0 ? "text-emerald-600" : "text-rose-600");
+  $("statTurnoverBadge").innerText = `${activeMonth} dövriyyəsi`;
   $("statNetProfit").innerText = fmt(net);
   $("statNetProfit").className = "text-lg font-black num " + (net < 0 ? "text-rose-600" : "text-indigo-600");
   $("statTotalCost").innerText = fmt(orders.reduce((s, o) => s + Number(o.cost_price), 0));
@@ -214,12 +216,14 @@ async function saveOrder(e) {
   if (!/^\d{9}$/.test(phone)) return showToast("Nömrə 9 rəqəm olmalıdır (məs: 501234567)!");
   if (num("costPrice") <= 0) return showToast("Maya qiyməti mütləq daxil edilməlidir!");
 
-  const recipientId = $("recipientSelect").value || null;
+  let recipientId = $("recipientSelect").value || null;
+  const rawName = val("cargoRecipient") || "";
+  if (!recipientId && rawName) {
+    const m = matchRecipient(rawName);
+    if (m && m.score >= 0.72) recipientId = m.recipient.id;
+  }
   const recObj = recipients.find(r => String(r.id) === String(recipientId));
-  const cargoRecipientVal = val("cargoRecipient") || val("recipientName") || null;
-  const cargoCompanyVal = val("cargoCompany") || detectCargoCompany(cargoRecipientVal) || null;
-  const customsFullnameVal = val("customsFullname") || recObj?.name || null;
-  const customsFinVal = (val("customsFin") || recObj?.fin || "").toUpperCase() || null;
+  const cargoCompanyVal = val("cargoCompany") || detectCargoCompany(rawName) || null;
 
   const row = {
     product_name: $("productName").value.trim(),
@@ -229,10 +233,10 @@ async function saveOrder(e) {
     customer_phone: phone,
     recipient_id: recipientId,
     customs_recipient_id: recipientId,
-    customs_fullname: customsFullnameVal,
-    customs_fin: customsFinVal,
+    customs_fullname: recObj?.name || null,
+    customs_fin: recObj?.fin || null,
     cargo_company: cargoCompanyVal,
-    cargo_recipient: cargoRecipientVal,
+    cargo_recipient: recObj?.name || rawName || null,
     status: $("orderStatus").value,
     sell_price: num("sellPrice"),
     paid_amount: num("paidAmount"),
@@ -269,8 +273,7 @@ async function payRemainingDebt(id) {
   const rem = debtOf(o);
   if (rem <= 0) return showToast("Bu sifarişdə qalıq borc yoxdur.");
   const markDelivered = o.status !== "Təhvil verildi" && confirm("Mal təhvil verildi kimi qeyd olunsun?");
-  const upd = { paid_amount: Number(o.sell_price), ...(markDelivered ? { status: "Təhvil verildi" } : {}) };
-  const { error } = await _supabase.from("orders").update(upd).eq("id", id);
+  const { error } = await _supabase.from("orders").update({ paid_amount: Number(o.sell_price), ...(markDelivered ? { status: "Təhvil verildi" } : {}) }).eq("id", id);
   if (error) return showToast("Xəta: " + error.message);
   showToast(`Qalıq ${fmt(rem)} ödənildi!`); loadData();
 }
@@ -286,8 +289,7 @@ async function addPartialPayment(id) {
   const newPaid = Math.min(Number(o.sell_price), Number(o.paid_amount) + add);
   const fullPaid = newPaid >= Number(o.sell_price);
   const markDelivered = fullPaid && o.status !== "Təhvil verildi" && confirm("Borc tam bağlandı. Status 'Təhvil verildi' edilsin?");
-  const upd = { paid_amount: newPaid, ...(markDelivered ? { status: "Təhvil verildi" } : {}) };
-  const { error } = await _supabase.from("orders").update(upd).eq("id", id);
+  const { error } = await _supabase.from("orders").update({ paid_amount: newPaid, ...(markDelivered ? { status: "Təhvil verildi" } : {}) }).eq("id", id);
   if (error) return showToast("Xəta: " + error.message);
   showToast(`${fmt(add)} ödəniş qeydə alındı!`); loadData();
 }
@@ -303,25 +305,14 @@ function sendWhatsAppReminder(id) {
 
 function editOrder(id) {
   const o = orders.find(x => x.id === id); if (!o) return;
-  const r = recipients.find(x => x.id === (o.customs_recipient_id || o.recipient_id));
   $("editOrderId").value = o.id;
   const set = {
-    productName: o.product_name,
-    storePlatform: o.store_platform,
-    productNote: o.product_note,
-    customerName: o.customer_name,
-    customerPhone: o.customer_phone,
-    recipientSelect: o.customs_recipient_id || o.recipient_id || "",
-    cargoCompany: o.cargo_company || "",
-    cargoRecipient: o.cargo_recipient || o.recipient || "",
-    customsFullname: o.customs_fullname || r?.name || "",
-    customsFin: o.customs_fin || r?.fin || "",
-    orderStatus: o.status,
-    sellPrice: o.sell_price,
-    paidAmount: o.paid_amount,
-    costPrice: o.cost_price,
-    cargoFee: o.cargo_fee,
-    cargoCurrency: o.cargo_currency
+    productName: o.product_name, storePlatform: o.store_platform, productNote: o.product_note,
+    customerName: o.customer_name, customerPhone: o.customer_phone,
+    recipientSelect: recipientIdOf(o), cargoCompany: o.cargo_company || "",
+    cargoRecipient: o.customs_fullname || o.cargo_recipient || "",
+    orderStatus: o.status, sellPrice: o.sell_price, paidAmount: o.paid_amount,
+    costPrice: o.cost_price, cargoFee: o.cargo_fee, cargoCurrency: o.cargo_currency
   };
   Object.entries(set).forEach(([k, v]) => { if ($(k)) $(k).value = v ?? ""; });
   $("formTitleText").innerText = "✏️ Sifarişi redaktə et"; $("nextIdPreview").innerText = orderNo(o);
@@ -332,7 +323,8 @@ function editOrder(id) {
 function resetOrderForm() {
   $("orderForm").reset(); $("editOrderId").value = "";
   $("formTitleText").innerText = "➕ Yeni Sifariş"; $("submitOrderBtn").innerText = "Sifarişi Yadda Saxla";
-  $("cancelEditBtn").classList.add("hidden"); calculateProfit(); renderAll();
+  $("cancelEditBtn").classList.add("hidden"); if ($("cargoMatchHint")) $("cargoMatchHint").textContent = "";
+  calculateProfit(); renderAll();
 }
 
 function resetFilters() { ["searchInput", "filterStatus", "filterRecipient", "filterDate"].forEach(i => $(i).value = ""); updateOrdersUI(); }
@@ -345,11 +337,10 @@ const STATUS_CLR = {
 };
 
 function orderCardHTML(o) {
-  const r = recipients.find(x => x.id === (o.customs_recipient_id || o.recipient_id));
-  const cName = o.customs_fullname || r?.name || "";
-  const cFin = o.customs_fin || r?.fin || "";
-  const cargoRec = o.cargo_recipient || o.recipient || "";
-  const cargoComp = o.cargo_company || detectCargoCompany(cargoRec) || "";
+  const r = recipients.find(x => x.id === recipientIdOf(o));
+  const recLabel = o.customs_fullname || r?.name || o.cargo_recipient || "";
+  const finLabel = o.customs_fin || r?.fin || "";
+  const cargoComp = o.cargo_company || detectCargoCompany(o.cargo_recipient || "") || "";
   const d = debtOf(o), p = profitOf(o);
   const statusOpts = ORDER_STATUSES.map(s => `<option value="${s}" ${o.status === s ? "selected" : ""}>${s}</option>`).join("");
   return `<div class="bg-slate-50/70 hover:bg-white border border-slate-200/90 rounded-2xl p-3.5 space-y-2.5 transition shadow-2xs">
@@ -363,23 +354,20 @@ function orderCardHTML(o) {
         <div class="text-xs font-extrabold text-slate-900 truncate">${esc(o.product_name)}${o.store_platform ? ` <span class="font-semibold text-slate-500">(${esc(o.store_platform)})</span>` : ""}</div>
         ${o.product_note ? `<div class="text-[11px] text-slate-500">${esc(o.product_note)}</div>` : ""}
         <div class="text-[11px] text-slate-700 font-medium">${esc(o.customer_name)} · <span class="font-mono text-slate-500">+994 ${esc(o.customer_phone)}</span></div>
-        ${(cargoComp || cargoRec) ? `<div class="text-[10px] text-slate-500">🚚 ${esc([cargoComp, cargoRec].filter(Boolean).join(" · "))}</div>` : ""}
-        ${(cName || cFin) ? `<div class="text-[10px] text-slate-500">🛃 ${esc(cName)}${cFin ? ` (${esc(cFin)})` : ""}</div>` : ""}
+        ${(recLabel || cargoComp) ? `<div class="text-[10px] text-slate-500">🛃 ${esc(recLabel)}${finLabel ? ` (${esc(finLabel)})` : ""}${cargoComp ? ` · 🚚 ${esc(cargoComp)}` : ""}</div>` : ""}
       </div>
       <div class="flex items-center gap-1 shrink-0">
-        <button type="button" data-wa="${o.id}" class="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/70 rounded-xl text-[11px] font-bold cursor-pointer" title="WhatsApp yaz">💬 WA</button>
-        <button type="button" data-edit="${o.id}" class="p-1.5 bg-white hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 border border-slate-200 rounded-xl text-xs cursor-pointer" title="Redaktə et">✏️</button>
-        <button type="button" data-del-order="${o.id}" class="p-1.5 bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 rounded-xl text-xs cursor-pointer" title="Sil">🗑️</button>
+        <button type="button" data-wa="${o.id}" class="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/70 rounded-xl text-[11px] font-bold cursor-pointer">💬 WA</button>
+        <button type="button" data-edit="${o.id}" class="p-1.5 bg-white hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 border border-slate-200 rounded-xl text-xs cursor-pointer">✏️</button>
+        <button type="button" data-del-order="${o.id}" class="p-1.5 bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 rounded-xl text-xs cursor-pointer">🗑️</button>
       </div>
     </div>
-
     <div class="grid grid-cols-4 gap-1.5 bg-white p-2 rounded-xl border border-slate-200/70 text-center">
       <div><div class="text-[9px] font-semibold text-slate-400">Satış</div><div class="text-[11px] font-extrabold text-slate-800 num">${fmt(o.sell_price)}</div></div>
       <div><div class="text-[9px] font-semibold text-slate-400">Ödənilib</div><div class="text-[11px] font-extrabold text-slate-700 num">${fmt(o.paid_amount)}</div></div>
       <div class="${d > 0 ? "bg-rose-50 rounded-lg" : ""}"><div class="text-[9px] font-semibold ${d > 0 ? "text-rose-500" : "text-slate-400"}">Qalıq Borc</div><div class="text-[11px] font-extrabold ${d > 0 ? "text-rose-600" : "text-emerald-600"} num">${fmt(d)}</div></div>
       <div><div class="text-[9px] font-semibold text-slate-400">Mənfəət</div><div class="text-[11px] font-extrabold ${p < 0 ? "text-rose-600" : "text-emerald-600"} num">${p >= 0 ? "+" : ""}${fmt(p)}</div></div>
     </div>
-
     <div class="flex flex-wrap items-center gap-2 pt-0.5">
       <select data-status="${o.id}" class="px-2.5 py-1.5 rounded-xl border text-[11px] font-bold outline-none cursor-pointer ${STATUS_CLR[o.status] || "bg-slate-100 border-slate-200"}">${statusOpts}</select>
       ${d > 0 ? `
@@ -394,7 +382,7 @@ function renderDashboardOrders() {
   const q = ($("dashSearchInput")?.value || "").trim().toLowerCase();
   const st = $("dashFilterStatus")?.value || "";
   const list = orders.filter(o =>
-    (!q || [o.customer_name, o.customer_phone, o.product_name, o.cargo_company, o.cargo_recipient, o.customs_fullname, o.customs_fin, orderNo(o)].some(v => String(v || "").toLowerCase().includes(q))) &&
+    (!q || [o.customer_name, o.customer_phone, o.product_name, o.cargo_company, o.customs_fullname, o.customs_fin, orderNo(o)].some(v => String(v || "").toLowerCase().includes(q))) &&
     (!st || (st === "DEBT_ONLY" ? debtOf(o) > 0 : o.status === st))
   );
   if ($("dashOrdersCountBadge")) $("dashOrdersCountBadge").innerText = `${list.length} sifariş`;
@@ -404,9 +392,9 @@ function renderDashboardOrders() {
 function updateOrdersUI() {
   const q = $("searchInput").value.trim().toLowerCase(), st = $("filterStatus").value, rc = $("filterRecipient").value, dt = $("filterDate").value;
   const list = orders.filter(o =>
-    (!q || [o.customer_name, o.customer_phone, o.product_name, o.cargo_company, o.cargo_recipient, o.customs_fullname, o.customs_fin, orderNo(o)].some(v => String(v || "").toLowerCase().includes(q))) &&
+    (!q || [o.customer_name, o.customer_phone, o.product_name, o.cargo_company, o.customs_fullname, o.customs_fin, orderNo(o)].some(v => String(v || "").toLowerCase().includes(q))) &&
     (!st || (st === "DEBT_ONLY" ? debtOf(o) > 0 : o.status === st)) &&
-    (!rc || (o.customs_recipient_id || o.recipient_id) === rc) &&
+    (!rc || recipientIdOf(o) === rc) &&
     (!dt || new Date(o.created_at).toLocaleDateString("sv") === dt));
   $("ordersCountBadge").innerText = `${list.length} sifariş`;
   $("ordersTotalSumBadge").innerText = list.reduce((s, o) => s + Number(o.sell_price), 0).toFixed(2) + " ₼";
@@ -441,22 +429,44 @@ async function addPackageExpensePrompt() {
   showToast(`${n} paket əlavə olundu.`); fillSettings(); loadData();
 }
 
-// ---------- Gömrük ----------
-function usedUsd(rid) {
-  return orders.filter(o => (o.customs_recipient_id || o.recipient_id) === rid && sameMonth(o.created_at)).reduce((s, o) => s + Number(o.cost_price), 0) / (S().usd || 1);
+// ---------- Gömrük ($300 Aylıq Limit) ----------
+function usedUsdForMonth(rid, ym) {
+  const usdRate = S().usd || 1;
+  const monthOrders = orders.filter(o => recipientIdOf(o) === rid && monthKeyOf(o.created_at) === ym);
+  const totalAzn = monthOrders.reduce((s, o) => s + Number(o.cost_price || 0), 0);
+  const cargos = [...new Set(monthOrders.map(o => o.cargo_company || detectCargoCompany(o.cargo_recipient || "")).filter(Boolean))];
+  return { usd: totalAzn / usdRate, count: monthOrders.length, cargos };
 }
 
 function openCustomsModal() {
   const m = $("trackerModal"); m.classList.toggle("hidden");
   if (m.classList.contains("hidden")) return;
+
+  const activeMonth = S().customsMonth || currentMonthKey();
+  const months = [...new Set([currentMonthKey(), "2026-11", ...orders.map(o => monthKeyOf(o.created_at)).filter(Boolean)])].sort().reverse();
+  if ($("customsMonthSelect")) {
+    $("customsMonthSelect").innerHTML = months.map(ym => `<option value="${ym}" ${ym === activeMonth ? "selected" : ""}>${ym}</option>`).join("");
+  }
+
   $("recipientsList").innerHTML = recipients.length ? recipients.map(r => {
-    const u = usedUsd(r.id), p = Math.min(100, u / LIMIT_USD * 100), left = LIMIT_USD - u;
+    const viewRow = activeMonth === currentMonthKey() ? customsUsageRows.find(x => x.recipient_id === r.id) : null;
+    const calc = viewRow
+      ? { usd: Number(viewRow.used_usd || 0), count: Number(viewRow.order_count || 0), cargos: (viewRow.cargo_companies || "").split(", ").filter(Boolean) }
+      : usedUsdForMonth(r.id, activeMonth);
+    const u = calc.usd, p = Math.min(100, u / LIMIT_USD * 100), left = LIMIT_USD - u;
     const clr = u >= LIMIT_USD ? "bg-rose-500" : p >= 80 ? "bg-amber-500" : "bg-emerald-500";
+    const cargoLabel = calc.cargos.length ? ` · 🚚 ${esc(calc.cargos.join(", "))}` : "";
     return `<div class="bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-3 space-y-2">
-      <div class="flex justify-between text-xs"><span class="font-bold text-slate-900">${esc(r.name)} <span class="font-mono text-indigo-600">${esc(r.fin)}</span></span>
-        <span class="font-extrabold num ${left < 0 ? "text-rose-600" : "text-slate-700"}">$${u.toFixed(2)} / $${LIMIT_USD}</span></div>
+      <div class="flex justify-between items-center gap-2 text-xs">
+        <span class="font-bold text-slate-900">${esc(r.name)} <span class="font-mono text-indigo-600">${esc(r.fin)}</span><span class="text-slate-500 font-medium">${cargoLabel}</span></span>
+        <span class="font-extrabold num ${left < 0 ? "text-rose-600" : "text-slate-700"}">$${u.toFixed(2)} / $${LIMIT_USD}</span>
+      </div>
       <div class="h-2 bg-slate-200 rounded-full overflow-hidden"><div class="${clr} h-full" style="width:${p}%"></div></div>
-      <div class="text-[11px] font-medium ${left < 0 ? "text-rose-600" : "text-slate-500"}">${left >= 0 ? `Qalan limit: $${left.toFixed(2)}` : `Limit $${(-left).toFixed(2)} aşılıb!`}</div></div>`;
+      <div class="flex justify-between text-[11px] font-medium ${left < 0 ? "text-rose-600" : "text-slate-500"}">
+        <span>${left >= 0 ? `Qalan limit: $${left.toFixed(2)}` : `Limit $${(-left).toFixed(2)} aşılıb!`}</span>
+        <span>${calc.count} sifariş (${activeMonth})</span>
+      </div>
+    </div>`;
   }).join("") : `<p class="text-xs text-slate-400">Əvvəlcə Ayarlar bölməsindən gömrük şəxsi əlavə edin.</p>`;
 }
 
@@ -478,9 +488,7 @@ async function addRecipientFromSettings() {
 // ---------- Ayarlar ----------
 function fillSettings() {
   const p = getPrefs().profile || {}, s = S();
-  $("settingsName").value = p.first_name || "";
-  $("settingsSurname").value = p.last_name || "";
-  $("settingsCompanyName").value = p.company || "";
+  $("settingsName").value = p.first_name || ""; $("settingsSurname").value = p.last_name || ""; $("settingsCompanyName").value = p.company || "";
   $("usdRate").value = s.usd; $("eurRate").value = s.eur; $("cnyRate").value = s.cny;
   $("settingsPackageCost").value = s.pkgCost; $("settingsPackageStock").value = s.pkgStock;
   showAvatarPreview(userAvatar());
@@ -501,20 +509,12 @@ function removeAvatar() { pendingAvatar = ""; showAvatarPreview(""); }
 
 async function saveProfileSettings() {
   const prev = getPrefs().profile || {};
-  const nextProfile = {
-    first_name: $("settingsName").value.trim(),
-    last_name: $("settingsSurname").value.trim(),
-    company: $("settingsCompanyName").value.trim(),
-    avatar_url: pendingAvatar !== undefined ? pendingAvatar : (prev.avatar_url || "")
-  };
-  setPrefs({ profile: nextProfile });
-  pendingAvatar = undefined;
-  renderHeader();
-  showToast("Məlumatlar yadda saxlanıldı!");
+  setPrefs({ profile: { first_name: $("settingsName").value.trim(), last_name: $("settingsSurname").value.trim(), company: $("settingsCompanyName").value.trim(), avatar_url: pendingAvatar !== undefined ? pendingAvatar : (prev.avatar_url || "") } });
+  pendingAvatar = undefined; renderHeader(); showToast("Məlumatlar yadda saxlanıldı!");
 }
 
 async function savePackageStock() {
-  const ok = await saveSettings({ usd: num("usdRate"), eur: num("eurRate"), cny: num("cnyRate"), pkgCost: num("settingsPackageCost"), pkgStock: parseInt($("settingsPackageStock").value, 10) || 0 });
+  const ok = await saveSettings({ ...S(), usd: num("usdRate"), eur: num("eurRate"), cny: num("cnyRate"), pkgCost: num("settingsPackageCost"), pkgStock: parseInt($("settingsPackageStock").value, 10) || 0 });
   if (ok) { showToast("Ayarlar saxlanıldı!"); renderAll(); calculateProfit(); }
 }
 
@@ -523,28 +523,16 @@ function exportToCSV() {
   if (typeof XLSX === "undefined") return showToast("Excel kitabxanası yüklənmədi.");
   const dt = x => new Date(x.created_at).toLocaleDateString("az");
   const ords = orders.map(o => {
-    const r = recipients.find(x => x.id === (o.customs_recipient_id || o.recipient_id)) || {};
-    const cargoRec = o.cargo_recipient || o.recipient || "";
+    const r = recipients.find(x => x.id === recipientIdOf(o)) || {};
     return {
-      "№": orderNo(o),
-      "Tarix": dt(o),
-      "Məhsul": o.product_name,
-      "Mağaza": o.store_platform,
-      "Qeyd/Ölçü/Rəng": o.product_note,
-      "Müştəri": o.customer_name,
-      "Nömrə": "+994" + o.customer_phone,
-      "Kargo şirkəti": o.cargo_company || detectCargoCompany(cargoRec) || "",
-      "Kargo alan": cargoRec,
-      "Gömrük şəxsi": o.customs_fullname || r.name || "",
+      "№": orderNo(o), "Tarix": dt(o), "Məhsul": o.product_name, "Mağaza": o.store_platform,
+      "Qeyd/Ölçü/Rəng": o.product_note, "Müştəri": o.customer_name, "Nömrə": "+994" + o.customer_phone,
+      "Kargo şirkəti": o.cargo_company || detectCargoCompany(o.cargo_recipient || "") || "",
+      "Gömrük şəxsi": o.customs_fullname || r.name || o.cargo_recipient || "",
       "FİN": o.customs_fin || r.fin || "",
-      "Status": o.status,
-      "Satış (₼)": +o.sell_price,
-      "Alınan (₼)": +o.paid_amount,
-      "Maya (₼)": +o.cost_price,
-      "Kargo": +o.cargo_fee,
-      "Valyuta": o.cargo_currency,
-      "Qalıq borc (₼)": debtOf(o),
-      "Mənfəət (₼)": +profitOf(o).toFixed(2)
+      "Status": o.status, "Satış (₼)": +o.sell_price, "Alınan (₼)": +o.paid_amount,
+      "Maya (₼)": +o.cost_price, "Kargo": +o.cargo_fee, "Valyuta": o.cargo_currency,
+      "Qalıq borc (₼)": debtOf(o), "Mənfəət (₼)": +profitOf(o).toFixed(2)
     };
   });
   const exps = expenses.map(x => ({ "Tarix": dt(x), "Kateqoriya": x.category, "Açıqlama": x.title, "Məbləğ (₼)": +x.amount }));
@@ -582,6 +570,10 @@ async function importBackupData(e) {
 document.addEventListener("change", async e => {
   const sel = e.target.closest("select[data-status]");
   if (sel) await quickChangeStatus(sel.dataset.status, sel.value);
+  if (e.target?.id === "customsMonthSelect") {
+    await saveSettings({ ...S(), customsMonth: e.target.value });
+    openCustomsModal(); openCustomsModal(); renderAll();
+  }
 });
 
 document.addEventListener("click", async e => {
