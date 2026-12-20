@@ -54,7 +54,7 @@ async function saveSettings(obj) {
   return true;
 }
 
-// ---------- Kargo & Ad Uyğunlaşdırma (tək sahə) ----------
+// ---------- Kargo & Ad Uyğunlaşdırma (tək mənbə) ----------
 function detectCargoCompany(text = "") {
   const t = String(text).toLowerCase();
   if (t.includes("kango")) return "Kango";
@@ -158,10 +158,17 @@ function showToast(text) {
 // ---------- Məlumat ----------
 async function loadData() {
   const q = t => _supabase.from(t).select("*").order("created_at", { ascending: false });
-  const [o, x, r, u] = await Promise.all([q("orders"), q("expenses"), q("recipients"), _supabase.from("v_customs_monthly_usage").select("*")]);
+  const [o, x, r, u] = await Promise.all([
+    q("orders"),
+    q("expenses"),
+    q("recipients"),
+    _supabase.from("v_customs_monthly_usage").select("*")
+  ]);
   const err = o.error || x.error || r.error;
   if (err) showToast("Baza xətası: " + err.message);
-  orders = o.data || []; expenses = x.data || []; recipients = r.data || [];
+  orders = o.data || [];
+  expenses = x.data || [];
+  recipients = r.data || [];
   customsUsageRows = u.error ? [] : (u.data || []);
   renderAll();
 }
@@ -197,9 +204,8 @@ function renderAll() {
 function fillRecipientSelects() {
   const opts = recipients.map(r => `<option value="${r.id}">${esc(r.name)} (${esc(r.fin)})</option>`).join("");
   const a = $("recipientSelect"), b = $("filterRecipient"), va = a.value, vb = b.value;
-  a.innerHTML = `<option value="">— seçilməyib —</option>` + opts;
-  b.innerHTML = `<option value="">Gömrük Şəxsi</option>` + opts;
-  a.value = va; b.value = vb;
+  if (a) { a.innerHTML = `<option value="">— seçilməyib —</option>` + opts; a.value = va; }
+  if (b) { b.innerHTML = `<option value="">Gömrük Şəxsi</option>` + opts; b.value = vb; }
 }
 
 // ---------- Sifarişlər ----------
@@ -216,12 +222,13 @@ async function saveOrder(e) {
   if (!/^\d{9}$/.test(phone)) return showToast("Nömrə 9 rəqəm olmalıdır (məs: 501234567)!");
   if (num("costPrice") <= 0) return showToast("Maya qiyməti mütləq daxil edilməlidir!");
 
-  let recipientId = $("recipientSelect").value || null;
+  let recipientId = $("recipientSelect")?.value || null;
   const rawName = val("cargoRecipient") || "";
   if (!recipientId && rawName) {
     const m = matchRecipient(rawName);
     if (m && m.score >= 0.72) recipientId = m.recipient.id;
   }
+
   const recObj = recipients.find(r => String(r.id) === String(recipientId));
   const cargoCompanyVal = val("cargoCompany") || detectCargoCompany(rawName) || null;
 
@@ -327,7 +334,7 @@ function resetOrderForm() {
   calculateProfit(); renderAll();
 }
 
-function resetFilters() { ["searchInput", "filterStatus", "filterRecipient", "filterDate"].forEach(i => $(i).value = ""); updateOrdersUI(); }
+function resetFilters() { ["searchInput", "filterStatus", "filterRecipient", "filterDate"].forEach(i => { if ($(i)) $(i).value = ""; }); updateOrdersUI(); }
 
 const STATUS_CLR = {
   "Sifariş gözləyir": "bg-amber-50 text-amber-700 border-amber-200",
@@ -438,13 +445,9 @@ function usedUsdForMonth(rid, ym) {
   return { usd: totalAzn / usdRate, count: monthOrders.length, cargos };
 }
 
-function openCustomsModal() {
-  const m = $("trackerModal"); m.classList.toggle("hidden");
-  if (m.classList.contains("hidden")) return;
-
-  const activeMonth = S().customsMonth || currentMonthKey();
-  const months = [...new Set([currentMonthKey(), "2026-11", ...orders.map(o => monthKeyOf(o.created_at)).filter(Boolean)])].sort().reverse();
+function renderCustomsList(activeMonth) {
   if ($("customsMonthSelect")) {
+    const months = [...new Set([currentMonthKey(), "2026-11", ...orders.map(o => monthKeyOf(o.created_at)).filter(Boolean)])].sort().reverse();
     $("customsMonthSelect").innerHTML = months.map(ym => `<option value="${ym}" ${ym === activeMonth ? "selected" : ""}>${ym}</option>`).join("");
   }
 
@@ -468,6 +471,12 @@ function openCustomsModal() {
       </div>
     </div>`;
   }).join("") : `<p class="text-xs text-slate-400">Əvvəlcə Ayarlar bölməsindən gömrük şəxsi əlavə edin.</p>`;
+}
+
+function openCustomsModal() {
+  const m = $("trackerModal"); m.classList.toggle("hidden");
+  if (m.classList.contains("hidden")) return;
+  renderCustomsList(S().customsMonth || currentMonthKey());
 }
 
 function renderRecipientsSettings() {
@@ -572,7 +581,8 @@ document.addEventListener("change", async e => {
   if (sel) await quickChangeStatus(sel.dataset.status, sel.value);
   if (e.target?.id === "customsMonthSelect") {
     await saveSettings({ ...S(), customsMonth: e.target.value });
-    openCustomsModal(); openCustomsModal(); renderAll();
+    renderCustomsList(e.target.value);
+    renderAll();
   }
 });
 
