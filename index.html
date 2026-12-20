@@ -1,328 +1,329 @@
 <!DOCTYPE html>
 <html lang="az">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Balansist — Sifariş, Kargo və Gömrük</title>
-  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <style>
-    .num { font-variant-numeric: tabular-nums; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Balansist - Bulud Biznes Meneceri</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#4f46e5">
+<link rel="stylesheet" href="style.css">
 </head>
-<body class="bg-slate-100 text-slate-900 min-h-screen">
-  <!-- Toast -->
-  <div id="toastNotification" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-lg">
-    <span id="toastText"></span>
-  </div>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen">
 
-  <!-- Top Bar -->
-  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
-    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+<!-- ƏSAS TƏTBİQ (Birbaşa açılır) -->
+<div id="appScreen" class="min-h-screen w-full max-w-6xl mx-auto pb-12">
+  <!-- Üst Panel -->
+  <header class="bg-white/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-40 px-4 lg:px-6 py-3">
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-black overflow-hidden shrink-0">
-          <img id="appUserAvatarImg" class="hidden w-full h-full object-cover" alt="Avatar" />
+        <div class="w-10 h-10 rounded-2xl bg-indigo-600 flex items-center justify-center font-extrabold text-white shadow-sm overflow-hidden shrink-0">
+          <img id="appUserAvatarImg" src="" alt="" class="w-full h-full object-cover hidden">
           <span id="appUserInitial">B</span>
         </div>
         <div>
-          <div id="userGreeting" class="text-sm font-black text-slate-900">İdarə Paneli</div>
-          <div class="text-[11px] text-slate-500 flex items-center gap-2">
-            <span id="userCompanyInfo">Balansist</span>
-            <span id="userContactInfo"></span>
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-black tracking-tight text-slate-900">BALANSİST</span>
+            <span id="userCompanyInfo" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600"></span>
+          </div>
+          <div class="text-[11px] text-slate-500 font-medium">
+            <span id="userGreeting" class="text-slate-700 font-semibold"></span><span id="userContactInfo" class="font-mono text-[10px]"></span>
           </div>
         </div>
       </div>
 
-      <nav class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl w-full md:w-auto">
-        <button id="tabDashboardBtn" type="button" onclick="switchTab('dashboard')" class="flex-1 md:flex-initial px-3 py-1.5 text-[11px] font-bold rounded-xl bg-indigo-600 text-white cursor-pointer">Panel</button>
-        <button id="tabOrdersBtn" type="button" onclick="switchTab('orders')" class="flex-1 md:flex-initial px-3 py-1.5 text-[11px] font-bold text-slate-600 rounded-xl cursor-pointer">Sifarişlər</button>
-        <button id="tabExpensesBtn" type="button" onclick="switchTab('expenses')" class="flex-1 md:flex-initial px-3 py-1.5 text-[11px] font-bold text-slate-600 rounded-xl cursor-pointer">Xərclər</button>
-        <button id="tabSettingsBtn" type="button" onclick="switchTab('settings')" class="flex-1 md:flex-initial px-3 py-1.5 text-[11px] font-bold text-slate-600 rounded-xl cursor-pointer">Ayarlar</button>
+      <!-- Naviqasiya -->
+      <nav class="order-3 md:order-2 w-full md:w-auto flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200/70">
+        <button type="button" id="tabDashboardBtn" onclick="switchTab('dashboard')">🏠 İdarəetmə</button>
+        <button type="button" id="tabOrdersBtn" onclick="switchTab('orders')">📦 Sifarişlər</button>
+        <button type="button" id="tabExpensesBtn" onclick="switchTab('expenses')">💸 Xərclər</button>
+        <button type="button" id="tabSettingsBtn" onclick="switchTab('settings')">⚙️ Ayarlar</button>
       </nav>
 
-      <div class="flex items-center gap-2">
-        <button type="button" onclick="openCustomsModal()" class="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-extrabold cursor-pointer">
-          🛃 Gömrük $300
-        </button>
-        <button type="button" onclick="exportToCSV()" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-extrabold cursor-pointer">
-          📊 Excel
-        </button>
+      <div class="order-2 md:order-3 flex items-center gap-2">
+        <button type="button" onclick="openCustomsModal()" class="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/70 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5"><span>🛃</span><span>Gömrük</span></button>
       </div>
     </div>
   </header>
 
-  <main class="max-w-7xl mx-auto px-4 py-5 space-y-5">
-    <!-- Low Stock Banner -->
-    <div id="packageWarningBanner" class="hidden bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-bold">
-      <span>⚠️ Paket ehtiyatı azalıb: <span id="warningPackageCount">0</span> ədəd qalıb.</span>
-      <button type="button" onclick="addPackageExpensePrompt()" class="px-3 py-1.5 rounded-xl bg-amber-600 text-white cursor-pointer">+50 Paket Al</button>
+  <main class="px-4 lg:px-6 pt-5 space-y-5">
+    <!-- Paket Xəbərdarlığı -->
+    <div id="packageWarningBanner" class="hidden bg-rose-50 border border-rose-200 p-3.5 rounded-2xl flex flex-wrap justify-between items-center gap-2">
+      <div class="flex items-center gap-2 text-rose-700 text-xs font-bold"><span>⚠️</span><span>Paket ehtiyatı azaldı: <span id="warningPackageCount">0</span> ədəd qaldı!</span></div>
+      <button type="button" onclick="addPackageExpensePrompt()" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[11px] font-bold transition cursor-pointer">+50 ədəd paket al</button>
     </div>
 
-    <!-- Stats -->
-    <section class="grid grid-cols-2 md:grid-cols-5 gap-3">
-      <div class="bg-white rounded-2xl border border-slate-200 p-3.5">
-        <div class="text-[10px] font-bold text-slate-400 uppercase">Dövriyyə</div>
-        <div id="statTotalTurnover" class="text-lg font-black text-slate-900 num mt-1">0.00 ₼</div>
-        <div id="statTurnoverBadge" class="text-[10px] text-indigo-600 font-bold mt-0.5">Ay</div>
+    <!-- KPI Kartları -->
+    <section class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1">
+        <div class="text-[11px] font-semibold text-slate-500">Ümumi Dövriyyə (Ay)</div>
+        <div id="statTotalTurnover" class="text-lg font-black text-emerald-600 num">0.00 ₼</div>
+        <div id="statTurnoverBadge" class="text-[10px] text-emerald-600 font-bold">+0% keçən aya nisbətən</div>
       </div>
-      <div class="bg-white rounded-2xl border border-slate-200 p-3.5">
-        <div class="text-[10px] font-bold text-slate-400 uppercase">Xalis Mənfəət</div>
-        <div id="statNetProfit" class="text-lg font-black text-indigo-600 num mt-1">0.00 ₼</div>
+      <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1">
+        <div class="text-[11px] font-semibold text-slate-500">Xalis Mənfəət</div>
+        <div id="statNetProfit" class="text-lg font-black text-indigo-600 num">0.00 ₼</div>
+        <div class="text-[10px] text-slate-400 font-medium">Xərclər çıxılmaqla</div>
       </div>
-      <div class="bg-white rounded-2xl border border-slate-200 p-3.5">
-        <div class="text-[10px] font-bold text-slate-400 uppercase">Maya Cəmi</div>
-        <div id="statTotalCost" class="text-lg font-black text-slate-800 num mt-1">0.00 ₼</div>
+      <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1">
+        <div class="text-[11px] font-semibold text-slate-500">Ümumi Maya</div>
+        <div id="statTotalCost" class="text-base font-extrabold text-slate-800 num">0.00 ₼</div>
+        <div class="text-[10px] text-slate-400 font-medium">Məhsul maya cəmi</div>
       </div>
-      <div class="bg-white rounded-2xl border border-slate-200 p-3.5">
-        <div class="text-[10px] font-bold text-slate-400 uppercase">Qalıq Borc</div>
-        <div id="statTotalDebt" class="text-lg font-black text-rose-600 num mt-1">0.00 ₼</div>
+      <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1">
+        <div class="text-[11px] font-semibold text-slate-500">Alınacaq Qalıq Borc</div>
+        <div id="statTotalDebt" class="text-base font-extrabold text-rose-600 num">0.00 ₼</div>
+        <div class="text-[10px] text-rose-500/80 font-medium">Müştərilərdə qalan</div>
       </div>
-      <div class="bg-white rounded-2xl border border-slate-200 p-3.5">
-        <div class="text-[10px] font-bold text-slate-400 uppercase">Xərclər</div>
-        <div id="statTotalExpenses" class="text-lg font-black text-amber-700 num mt-1">0.00 ₼</div>
+      <div class="col-span-2 lg:col-span-1 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1">
+        <div class="text-[11px] font-semibold text-slate-500">Ümumi Xərc</div>
+        <div id="statTotalExpenses" class="text-base font-extrabold text-amber-600 num">0.00 ₼</div>
+        <div class="text-[10px] text-slate-400 font-medium">Kargo, paket, reklam</div>
       </div>
     </section>
 
-    <!-- TAB: DASHBOARD -->
-    <section id="tabDashboardContent" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <form id="orderForm" onsubmit="saveOrder(event)" class="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-5 space-y-3.5 h-fit">
-        <div class="flex items-center justify-between">
-          <h2 id="formTitleText" class="text-sm font-black text-slate-900">➕ Yeni Sifariş</h2>
-          <span id="nextIdPreview" class="text-xs font-mono font-extrabold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-xl">#ORD-0001</span>
-        </div>
-        <input type="hidden" id="editOrderId" />
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label class="text-[11px] font-bold text-slate-600">Məhsul adı</label>
-            <input id="productName" required class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" placeholder="Gödəkçə" />
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-600">Mağaza / Platforma</label>
-            <input id="storePlatform" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" placeholder="Trendyol / Zara" />
-          </div>
-        </div>
-
-        <div>
-          <label class="text-[11px] font-bold text-slate-600">Qeyd / Ölçü / Rəng</label>
-          <input id="productNote" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" placeholder="M, qara" />
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label class="text-[11px] font-bold text-slate-600">Müştəri adı</label>
-            <input id="customerName" required class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" placeholder="Ad Soyad" />
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-600">Nömrə (9 rəqəm)</label>
-            <input id="customerPhone" required maxlength="9" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" placeholder="501234567" />
-          </div>
-        </div>
-
-        <!-- Yalnız Tək Gömrük Şəxsi + Kargo Şirkəti -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200/80">
-          <div>
-            <label class="text-[11px] font-bold text-slate-700">Gömrük Şəxsi (Kargo adı)</label>
-            <select id="recipientSelect" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"></select>
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-700">Kargo Şirkəti</label>
-            <select id="cargoCompany" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
-              <option value="">Avtomatik / Bilinmir</option>
-              <option value="Koli">Koli</option>
-              <option value="Kango">Kango</option>
-              <option value="Trendyol">Trendyol</option>
-              <option value="Camex">Camex</option>
-              <option value="Starex">Starex</option>
-              <option value="Dynamex">Dynamex</option>
-              <option value="Digər">Digər</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          <div>
-            <label class="text-[11px] font-bold text-slate-600">Satış (₼)</label>
-            <input id="sellPrice" type="number" step="0.01" oninput="calculateProfit()" required class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs num" />
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-600">Ödənilib (₼)</label>
-            <input id="paidAmount" type="number" step="0.01" oninput="calculateProfit()" value="0" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs num" />
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-600">Maya (₼)</label>
-            <input id="costPrice" type="number" step="0.01" oninput="calculateProfit()" required class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs num" />
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-600">Kargo haqqı</label>
-            <input id="cargoFee" type="number" step="0.01" oninput="calculateProfit()" value="0" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs num" />
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-600">Valyuta</label>
-            <select id="cargoCurrency" onchange="calculateProfit()" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
-              <option value="AZN">AZN</option>
-              <option value="USD">USD</option>
-              <option value="EUR">EUR</option>
-              <option value="CNY">CNY</option>
-            </select>
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-600">Status</label>
-            <select id="orderStatus" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
-              <option>Sifariş gözləyir</option>
-              <option>Sifariş olundu / Yolda</option>
-              <option>Anbarda</option>
-              <option>Təhvil verildi</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="flex items-center justify-between bg-slate-50 px-3.5 py-2.5 rounded-2xl border border-slate-200 text-xs">
-          <span>Qalıq borc: <strong id="liveDebt" class="num">0.00 ₼</strong></span>
-          <span>Mənfəət: <strong id="liveProfit" class="font-extrabold num text-emerald-600">0.00 ₼</strong></span>
-        </div>
-
-        <div class="flex gap-2">
-          <button id="submitOrderBtn" type="submit" class="flex-1 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer">Sifarişi Yadda Saxla</button>
-          <button id="cancelEditBtn" type="button" onclick="resetOrderForm()" class="hidden px-4 py-2.5 rounded-2xl bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">Ləğv et</button>
-        </div>
-      </form>
-
-      <div class="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-5 space-y-3.5">
+    <!-- 1. İDARƏETMƏ -->
+    <div id="tabDashboardContent" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div class="lg:col-span-7 bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs space-y-3.5 order-2 lg:order-1">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-black text-slate-900">Son Sifarişlər</h2>
-          <span id="dashOrdersCountBadge" class="text-xs font-bold text-slate-500">0 sifariş</span>
+          <div>
+            <h2 class="text-sm font-black text-slate-900">📦 Aktiv Sifarişlər və Borclar</h2>
+            <p class="text-[11px] text-slate-500">Statusu dəyişin, qalıq borcu 1 kliklə bağlayın və ya WhatsApp yazın</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span id="dashOrdersCountBadge" class="bg-indigo-50 text-indigo-700 text-[11px] font-bold px-2.5 py-1 rounded-xl num">0 sifariş</span>
+            <button type="button" onclick="switchTab('orders')" class="text-[11px] font-bold text-indigo-600 hover:underline px-2 py-1 cursor-pointer">Hamısı →</button>
+          </div>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <input id="dashSearchInput" oninput="renderDashboardOrders()" class="flex-1 min-w-44 px-3 py-2 rounded-xl border border-slate-200 text-xs" placeholder="Axtar: ad, nömrə, məhsul, #ORD..." />
-          <select id="dashFilterStatus" onchange="renderDashboardOrders()" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold">
-            <option value="">Bütün statuslar</option>
-            <option value="DEBT_ONLY">Borclu olanlar</option>
-            <option>Sifariş gözləyir</option>
-            <option>Sifariş olundu / Yolda</option>
-            <option>Anbarda</option>
-            <option>Təhvil verildi</option>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input type="text" id="dashSearchInput" oninput="renderDashboardOrders()" placeholder="🔍 Müştəri, nömrə, kargo və ya məhsul axtar..." class="inp">
+          <select id="dashFilterStatus" onchange="renderDashboardOrders()" class="inp font-semibold">
+            <option value="">Bütün Statuslar</option>
+            <option value="Sifariş gözləyir">Sifariş gözləyir</option>
+            <option value="Sifariş olundu / Yolda">Sifariş olundu / Yolda</option>
+            <option value="Anbarda">Anbarda</option>
+            <option value="Təhvil verildi">Təhvil verildi</option>
+            <option value="DEBT_ONLY">⚠️ Yalnız Borcu Olanlar</option>
           </select>
         </div>
-        <div id="dashOrdersList" class="space-y-2.5"></div>
+        <div id="dashOrdersList" class="space-y-2.5 max-h-[68vh] overflow-y-auto pr-1"></div>
       </div>
-    </section>
 
-    <!-- TAB: ORDERS -->
-    <section id="tabOrdersContent" class="hidden bg-white rounded-3xl border border-slate-200 p-5 space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <h2 class="text-sm font-black">Bütün Sifarişlər</h2>
-          <span id="ordersCountBadge" class="text-xs font-bold text-slate-500">0 sifariş</span>
-          <span id="ordersTotalSumBadge" class="text-xs font-extrabold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-full num">0.00 ₼</span>
+      <div class="lg:col-span-5 bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs space-y-4 order-1 lg:order-2 lg:sticky lg:top-20">
+        <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+          <h2 id="formTitleText" class="text-sm font-black text-indigo-600">➕ Yeni Sifariş</h2>
+          <span id="nextIdPreview" class="text-[11px] font-mono font-bold bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-xl">#ORD-0001</span>
         </div>
-        <button type="button" onclick="resetFilters()" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer">Filtri sıfırla</button>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-        <input id="searchInput" oninput="updateOrdersUI()" class="px-3 py-2 rounded-xl border border-slate-200 text-xs" placeholder="Axtar..." />
-        <select id="filterStatus" onchange="updateOrdersUI()" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
-          <option value="">Bütün statuslar</option>
-          <option value="DEBT_ONLY">Borclu olanlar</option>
-          <option>Sifariş gözləyir</option>
-          <option>Sifariş olundu / Yolda</option>
-          <option>Anbarda</option>
-          <option>Təhvil verildi</option>
-        </select>
-        <select id="filterRecipient" onchange="updateOrdersUI()" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
-          <option value="">Gömrük Şəxsi</option>
-        </select>
-        <input id="filterDate" type="date" onchange="updateOrdersUI()" class="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-      </div>
-      <div id="ordersList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
-    </section>
-
-    <!-- TAB: EXPENSES -->
-    <section id="tabExpensesContent" class="hidden bg-white rounded-3xl border border-slate-200 p-5 space-y-4">
-      <div class="flex items-center justify-between">
-        <h2 class="text-sm font-black">Xərclər</h2>
-        <span id="expensesTotalBadge" class="text-xs font-extrabold text-amber-700 bg-amber-50 px-3 py-1 rounded-full num">Cəmi: 0.00 ₼</span>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-        <select id="expenseCategory" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
-          <option>📦 Qablaşdırma</option>
-          <option>📣 Reklam</option>
-          <option>🚚 Kargo / Logistika</option>
-          <option>🧾 Digər</option>
-        </select>
-        <input id="expenseTitle" class="px-3 py-2 rounded-xl border border-slate-200 text-xs" placeholder="Açıqlama" />
-        <input id="expenseAmount" type="number" step="0.01" class="px-3 py-2 rounded-xl border border-slate-200 text-xs num" placeholder="Məbləğ (₼)" />
-        <button type="button" onclick="addExpense()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">Əlavə et</button>
-      </div>
-      <div id="expensesFullListContainer" class="space-y-2"></div>
-    </section>
-
-    <!-- TAB: SETTINGS -->
-    <section id="tabSettingsContent" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-5">
-      <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
-        <h2 class="text-sm font-black">Profil & Məzənnələr</h2>
-        <div class="flex items-center gap-3">
-          <div class="w-14 h-14 rounded-2xl bg-slate-100 overflow-hidden flex items-center justify-center border">
-            <img id="settingsAvatarPreview" class="hidden w-full h-full object-cover" alt="" />
-            <span id="settingsAvatarPlaceholder" class="text-xs text-slate-400">Foto</span>
+        <form id="orderForm" onsubmit="saveOrder(event)" class="space-y-3">
+          <input type="hidden" id="editOrderId">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div><label class="lbl">Məhsulun Adı *</label><input type="text" id="productName" required class="inp" placeholder="Məs: Qadın Gödəkçəsi"></div>
+            <div><label class="lbl">Mağaza / Platforma</label><input type="text" id="storePlatform" class="inp" placeholder="Trendyol, 1688..."></div>
           </div>
-          <div class="space-y-1">
-            <input type="file" accept="image/*" onchange="previewSettingsAvatar(event)" class="text-xs" />
-            <button id="removeAvatarBtn" type="button" onclick="removeAvatar()" class="hidden text-[11px] text-rose-600 font-bold cursor-pointer">Şəkli sil</button>
+          <div><label class="lbl">Məhsul Qeydi / Ölçü / Rəng</label><input type="text" id="productNote" class="inp" placeholder="Məs: L ölçü, qara rəng"></div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div><label class="lbl">Müştəri Adı *</label><input type="text" id="customerName" required class="inp" placeholder="Nigar xanım"></div>
+            <div><label class="lbl">Müştəri Nömrəsi *</label>
+              <div class="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 focus-within:border-indigo-600 focus-within:bg-white">
+                <span class="text-[11px] font-bold text-slate-500 mr-1">+994</span>
+                <input type="tel" id="customerPhone" maxlength="9" required class="w-full bg-transparent text-xs font-semibold outline-none num" placeholder="501234567">
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div><label class="lbl">Gömrük Şəxsi (Seçim)</label><select id="recipientSelect" class="inp"></select></div>
+            <div><label class="lbl">Sifariş Statusu</label>
+              <select id="orderStatus" onchange="calculateProfit()" class="inp font-semibold">
+                <option value="Sifariş gözləyir">Sifariş gözləyir</option>
+                <option value="Sifariş olundu / Yolda">Sifariş olundu / Yolda</option>
+                <option value="Anbarda">Anbarda</option>
+                <option value="Təhvil verildi">Təhvil verildi</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div><label class="lbl">Kargo Şirkəti</label><input type="text" id="cargoCompany" class="inp" placeholder="Məs: Kango, Koli, Trendyol"></div>
+            <div><label class="lbl">Kargo Alan (Koli/Ad)</label><input type="text" id="cargoRecipient" class="inp" placeholder="Məs: Orxan koli"></div>
+          </div>
+
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 space-y-2.5">
+            <div class="grid grid-cols-3 gap-2">
+              <div><label class="lbl">Satış (₼) *</label><input type="number" step="0.01" min="0" id="sellPrice" oninput="calculateProfit()" required class="inp font-bold num" placeholder="200"></div>
+              <div><label class="lbl">Alınan Beh (₼) *</label><input type="number" step="0.01" min="0" id="paidAmount" oninput="calculateProfit()" required class="inp font-bold num" placeholder="150"></div>
+              <div><label class="lbl">Maya (₼) *</label><input type="number" step="0.01" min="0.01" id="costPrice" oninput="calculateProfit()" required class="inp font-bold num" placeholder="110"></div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="lbl">Kargo Haqqı</label><input type="number" step="0.01" min="0" id="cargoFee" oninput="calculateProfit()" class="inp font-bold num" placeholder="0"></div>
+              <div><label class="lbl">Kargo Valyutası</label>
+                <select id="cargoCurrency" onchange="calculateProfit()" class="inp font-bold">
+                  <option value="USD">USD ($)</option><option value="EUR">EUR (€)</option><option value="CNY">CNY (¥)</option><option value="AZN">AZN (₼)</option>
+                </select>
+              </div>
+            </div>
+            <div class="flex justify-between items-center pt-2 border-t border-slate-200 text-xs">
+              <div class="text-slate-600">Qalıq Borc: <span id="liveDebt" class="font-extrabold text-rose-600 num">0.00 ₼</span></div>
+              <div class="text-slate-600">Xalis Mənfəət: <span id="liveProfit" class="font-extrabold text-emerald-600 num">0.00 ₼</span></div>
+            </div>
+          </div>
+
+          <div class="flex gap-2 pt-1">
+            <button type="submit" id="submitOrderBtn" class="flex-1 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-xs font-bold shadow-sm transition cursor-pointer">Sifarişi Yadda Saxla</button>
+            <button type="button" id="cancelEditBtn" onclick="resetOrderForm()" class="hidden px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl text-xs font-bold transition cursor-pointer">Ləğv Et</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- 2. BÜTÜN SİFARİŞLƏR -->
+    <div id="tabOrdersContent" class="hidden">
+      <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs space-y-4">
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <h2 class="text-base font-black text-slate-900">📦 Bütün Sifarişlər Arxivi</h2>
+            <p class="text-xs text-slate-500">Tarix, gömrük şəxsi və status üzrə ətraflı axtarış</p>
+          </div>
+          <div class="flex gap-2">
+            <span id="ordersCountBadge" class="bg-indigo-50 text-indigo-700 text-xs font-bold px-3 py-1 rounded-xl num">0</span>
+            <span id="ordersTotalSumBadge" class="bg-emerald-50 text-emerald-700 text-xs font-bold px-3 py-1 rounded-xl num">0 ₼</span>
           </div>
         </div>
-        <div class="grid grid-cols-3 gap-2">
-          <input id="settingsName" class="px-3 py-2 rounded-xl border border-slate-200 text-xs" placeholder="Ad" />
-          <input id="settingsSurname" class="px-3 py-2 rounded-xl border border-slate-200 text-xs" placeholder="Soyad" />
-          <input id="settingsCompanyName" class="px-3 py-2 rounded-xl border border-slate-200 text-xs" placeholder="Brend" />
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-2">
+          <input type="text" id="searchInput" oninput="updateOrdersUI()" placeholder="🔍 Müştəri adı, nömrə və ya məhsul axtar..." class="inp md:col-span-5">
+          <select id="filterStatus" onchange="updateOrdersUI()" class="inp md:col-span-3 font-semibold">
+            <option value="">Bütün Statuslar</option>
+            <option value="Sifariş gözləyir">Sifariş gözləyir</option>
+            <option value="Sifariş olundu / Yolda">Sifariş olundu / Yolda</option>
+            <option value="Anbarda">Anbarda</option>
+            <option value="Təhvil verildi">Təhvil verildi</option>
+            <option value="DEBT_ONLY">⚠️ Yalnız Borcu Olanlar</option>
+          </select>
+          <select id="filterRecipient" onchange="updateOrdersUI()" class="inp md:col-span-2 font-semibold"><option value="">Gömrük Şəxsi</option></select>
+          <div class="md:col-span-2 flex gap-1.5">
+            <input type="date" id="filterDate" onchange="updateOrdersUI()" class="inp font-semibold">
+            <button type="button" onclick="resetFilters()" class="px-3 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs font-bold cursor-pointer" title="Filtrləri təmizlə">✕</button>
+          </div>
         </div>
-        <button type="button" onclick="saveProfileSettings()" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer">Profili Saxla</button>
-        <hr />
-        <div class="grid grid-cols-3 gap-2">
-          <div><label class="text-[11px] font-bold">USD</label><input id="usdRate" type="number" step="0.01" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs num" /></div>
-          <div><label class="text-[11px] font-bold">EUR</label><input id="eurRate" type="number" step="0.01" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs num" /></div>
-          <div><label class="text-[11px] font-bold">CNY</label><input id="cnyRate" type="number" step="0.01" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs num" /></div>
+        <div id="ordersList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+    </div>
+
+    <!-- 3. XƏRCLƏR -->
+    <div id="tabExpensesContent" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div class="lg:col-span-5 bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+        <h2 class="text-sm font-black text-slate-900">💸 Yeni Xərc Əlavə Et</h2>
+        <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 space-y-3">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div><label class="lbl">Kateqoriya</label>
+              <select id="expenseCategory" class="inp font-semibold">
+                <option value="📦 Qablaşdırma">📦 Qablaşdırma</option>
+                <option value="🚚 Kargo / Daşıma">🚚 Kargo / Daşıma</option>
+                <option value="📢 Reklam / Marketinq">📢 Reklam / Marketinq</option>
+                <option value="⚙️ Digər Xərclər">⚙️ Digər Xərclər</option>
+              </select>
+            </div>
+            <div><label class="lbl">Məbləğ (₼)</label><input type="number" step="0.01" min="0" id="expenseAmount" class="inp font-bold num" placeholder="0.00"></div>
+          </div>
+          <div><label class="lbl">Xərcin Adı / Açıqlama</label><input type="text" id="expenseTitle" class="inp" placeholder="Məs: Instagram reklamı"></div>
+          <button type="button" onclick="addExpense()" class="w-full py-3 bg-amber-600 hover:bg-amber-700 text-white rounded-2xl text-xs font-bold cursor-pointer shadow-xs transition">Xərci Qeydə Al</button>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div><label class="text-[11px] font-bold">Paket qiyməti (₼)</label><input id="settingsPackageCost" type="number" step="0.01" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs num" /></div>
-          <div><label class="text-[11px] font-bold">Paket sayı</label><input id="settingsPackageStock" type="number" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs num" /></div>
+      </div>
+      <div class="lg:col-span-7 bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+        <div class="flex justify-between items-center">
+          <h2 class="text-sm font-black text-slate-900">Xərclər Siyahısı</h2>
+          <span id="expensesTotalBadge" class="bg-amber-50 text-amber-700 text-xs font-bold px-3 py-1 rounded-xl num">Cəmi: 0.00 ₼</span>
         </div>
-        <button type="button" onclick="savePackageStock()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">Ayarları Saxla</button>
-        <hr />
-        <div class="flex flex-wrap gap-2">
-          <button type="button" onclick="exportBackupData()" class="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer">JSON Backup</button>
-          <label class="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer">
-            JSON Bərpa <input type="file" accept="application/json" onchange="importBackupData(event)" class="hidden" />
-          </label>
+        <div id="expensesFullListContainer" class="space-y-2 max-h-[62vh] overflow-y-auto pr-1"></div>
+      </div>
+    </div>
+
+    <!-- 4. AYARLAR -->
+    <div id="tabSettingsContent" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+      <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+        <h2 class="text-sm font-black text-slate-900">👤 Mağaza / Profil Məlumatları</h2>
+        <div class="flex items-center gap-4">
+          <div class="w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden">
+            <img id="settingsAvatarPreview" src="" alt="" class="w-full h-full object-cover hidden">
+            <span id="settingsAvatarPlaceholder" class="text-2xl">👤</span>
+          </div>
+          <div class="space-y-1.5">
+            <label class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-xl text-xs font-bold cursor-pointer inline-block">Şəkil Seç <input type="file" accept="image/*" onchange="previewSettingsAvatar(event)" class="hidden"></label>
+            <button type="button" id="removeAvatarBtn" onclick="removeAvatar()" class="text-[11px] text-rose-500 font-bold block hover:underline hidden cursor-pointer">Şəkli sil</button>
+          </div>
         </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="lbl">Ad</label><input type="text" id="settingsName" class="inp"></div>
+          <div><label class="lbl">Soyad</label><input type="text" id="settingsSurname" class="inp"></div>
+        </div>
+        <div><label class="lbl">Şirkət / Mağaza Adı</label><input type="text" id="settingsCompanyName" class="inp"></div>
+        <button type="button" onclick="saveProfileSettings()" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-xs font-bold cursor-pointer">Məlumatları Yadda Saxla</button>
       </div>
 
-      <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 h-fit">
-        <h2 class="text-sm font-black">Gömrük Şəxsləri ($300 Aylıq Limit)</h2>
-        <div class="flex gap-2">
-          <input id="settingsNewRecipientName" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs" placeholder="Ad Soyad" />
-          <input id="settingsNewRecipientFin" maxlength="7" class="w-28 px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono uppercase" placeholder="FİN" />
-          <button type="button" onclick="addRecipientFromSettings()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer">+</button>
+      <div class="space-y-5">
+        <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+          <h2 class="text-sm font-black text-slate-900">🛃 Gömrük Şəxsləri (Aylıq $300 Limit)</h2>
+          <div class="grid grid-cols-2 gap-2">
+            <input type="text" id="settingsNewRecipientName" placeholder="Ad (Məs: Orxan)" class="inp">
+            <input type="text" id="settingsNewRecipientFin" maxlength="7" placeholder="FİN (Məs: 1ABC234)" class="inp uppercase font-mono">
+          </div>
+          <button type="button" onclick="addRecipientFromSettings()" class="w-full py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold cursor-pointer">Gömrük Şəxsi Əlavə Et</button>
+          <div id="settingsRecipientsList" class="space-y-1.5 pt-1"></div>
         </div>
-        <div id="settingsRecipientsList" class="space-y-2"></div>
+
+        <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+          <h2 class="text-sm font-black text-slate-900">💱 Valyuta Məzənnələri və Paket</h2>
+          <div class="grid grid-cols-3 gap-2">
+            <div><label class="lbl">USD (₼)</label><input type="number" step="0.01" id="usdRate" value="1.70" class="inp font-bold num"></div>
+            <div><label class="lbl">EUR (₼)</label><input type="number" step="0.01" id="eurRate" value="1.85" class="inp font-bold num"></div>
+            <div><label class="lbl">CNY (₼)</label><input type="number" step="0.01" id="cnyRate" value="0.24" class="inp font-bold num"></div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="lbl">Paket Maya Qiyməti (₼)</label><input type="number" step="0.01" id="settingsPackageCost" value="0.15" class="inp font-bold num"></div>
+            <div><label class="lbl">Mövcud Paket Sayı</label><input type="number" id="settingsPackageStock" value="50" class="inp font-bold num"></div>
+          </div>
+          <button type="button" onclick="savePackageStock()" class="w-full py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold cursor-pointer">Ayarları Saxla</button>
+        </div>
+
+        <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-2.5">
+          <h2 class="text-sm font-black text-slate-900">📊 Hesabatlar və Ehtiyat Nüsxə</h2>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="exportToCSV()" class="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold cursor-pointer">📥 Excel Hesabatı</button>
+            <button type="button" onclick="exportBackupData()" class="py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold cursor-pointer">💾 Backup (.json)</button>
+          </div>
+          <label class="block w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-center rounded-xl text-xs font-bold cursor-pointer border border-slate-200">📂 Backup Faylından Bərpa Et <input type="file" accept=".json" onchange="importBackupData(event)" class="hidden"></label>
+        </div>
       </div>
-    </section>
+    </div>
   </main>
 
-  <!-- Customs Modal -->
-  <div id="trackerModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl border border-slate-200 w-full max-w-2xl max-h-[85vh] overflow-hidden flex flex-col">
-      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+  <!-- Gömrük Modalı -->
+  <div id="trackerModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 w-full max-w-md rounded-3xl p-5 space-y-4 shadow-2xl">
+      <div class="flex justify-between items-center gap-2 border-b border-slate-100 pb-3">
         <div class="flex items-center gap-2">
-          <h3 class="text-sm font-black">🛃 Gömrük Limiti ($300 / ay)</h3>
-          <select id="customsMonthSelect" class="px-2.5 py-1 rounded-xl border border-slate-200 text-xs font-bold bg-slate-50"></select>
+          <h3 class="text-sm font-black text-slate-900">🛃 Gömrük Limitləri ($300 / Ay)</h3>
+          <select id="customsMonthSelect" class="px-2 py-1 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"></select>
         </div>
-        <button type="button" onclick="openCustomsModal()" class="px-3 py-1 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer">✕</button>
+        <button type="button" onclick="openCustomsModal()" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold cursor-pointer">✕</button>
       </div>
-      <div id="recipientsList" class="p-5 overflow-y-auto space-y-2.5"></div>
+      <div id="recipientsList" class="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1"></div>
     </div>
   </div>
 
-  <script src="./app.js"></script>
+  <!-- Toast Bildiriş -->
+  <div id="toastNotification" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-4 py-2.5 rounded-2xl shadow-xl z-50 text-xs font-bold flex items-center gap-2">
+    <span>✨</span><span id="toastText">Bildiriş mətni</span>
+  </div>
+</div>
+
+<script src="app.js"></script>
 </body>
 </html>
