@@ -34,7 +34,7 @@ function setPrefs(patch) {
   return next;
 }
 
-const S = () => ({ usd: 1.7, eur: 1.85, cny: 0.24, pkgCost: 0.15, pkgStock: 50, customsMonth: currentMonthKey(), ...(getPrefs().settings || {}) });
+const S = () => ({ usd: 1.7, eur: 1.85, cny: 0.24, pkgCost: 0.15, pkgStock: 50, customsMonth: "", ...(getPrefs().settings || {}) });
 const rate = c => c === "AZN" ? 1 : (S()[c.toLowerCase()] || 0);
 const profitOf = o => Number(o.sell_price) - Number(o.cost_price) - Number(o.cargo_fee) * rate(o.cargo_currency);
 const debtOf = o => Math.max(0, Number(o.sell_price) - Number(o.paid_amount));
@@ -46,15 +46,18 @@ async function saveSettings(obj) {
 }
 
 function getAvailableMonths() {
-  const set = new Set([currentMonthKey()]);
+  const set = new Set();
   orders.forEach(o => { const k = monthKeyOf(o.created_at); if (k) set.add(k); });
   expenses.forEach(x => { const k = monthKeyOf(x.created_at); if (k) set.add(k); });
+  if (!set.size) set.add(currentMonthKey());
   return [...set].sort().reverse();
 }
 
 function activeGlobalMonth() {
-  const m = getPrefs().globalMonth || "ALL";
-  return m || "ALL";
+  const months = getAvailableMonths();
+  const saved = getPrefs().globalMonth;
+  if (!saved || saved === "ALL") return "ALL";
+  return months.includes(saved) ? saved : "ALL";
 }
 
 function syncMonthSelect() {
@@ -63,7 +66,7 @@ function syncMonthSelect() {
   const current = activeGlobalMonth();
   const months = getAvailableMonths();
   sel.innerHTML = `<option value="ALL">Hamısı</option>` + months.map(m => `<option value="${m}">${m}</option>`).join("");
-  sel.value = [...sel.options].some(o => o.value === current) ? current : "ALL";
+  sel.value = current;
 }
 
 async function onGlobalMonthChange(valMonth) {
@@ -417,8 +420,9 @@ function renderCustomsList(activeMonth) {
 function openCustomsModal() {
   const m = $("trackerModal"); m.classList.toggle("hidden");
   if (!m.classList.contains("hidden")) {
+    const months = getAvailableMonths();
     const gm = activeGlobalMonth();
-    const targetMonth = gm !== "ALL" ? gm : (S().customsMonth || currentMonthKey());
+    const targetMonth = gm !== "ALL" ? gm : (months.includes(S().customsMonth) ? S().customsMonth : months[0]);
     renderCustomsList(targetMonth);
   }
 }
@@ -490,7 +494,6 @@ function exportToCSV() {
   const months = getAvailableMonths();
   const wb = XLSX.utils.book_new();
 
-  // 1) Xülasə (ay-ay + cəmi)
   const summary = months.map(ym => {
     const mo = orders.filter(o => monthKeyOf(o.created_at) === ym);
     const me = expenses.filter(x => monthKeyOf(x.created_at) === ym);
@@ -515,13 +518,11 @@ function exportToCSV() {
   });
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), "Xülasə");
 
-  // 2) Hər ay üçün ayrı sheet
   for (const ym of months) {
     const mo = orders.filter(o => monthKeyOf(o.created_at) === ym).map(mapOrder);
     if (mo.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(mo), ym.slice(0, 31));
   }
 
-  // 3) Bütün sifarişlər + xərclər
   if (orders.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(orders.map(mapOrder)), "Hamısı");
   const exps = expenses.map(x => ({ "Ay": monthKeyOf(x.created_at), "Tarix": dt(x), "Kateqoriya": x.category, "Açıqlama": x.title, "Məbləğ (₼)": +x.amount }));
   if (exps.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(exps), "Xərclər");
