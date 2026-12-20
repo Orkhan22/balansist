@@ -8,7 +8,10 @@ const LOCAL_PREFS_KEY = "balansist_local_prefs_v1";
 
 // Ləqəb / qısaldılmış ad xəritəsi (lazım deyilsə düzəlt və ya sil)
 const CARGO_ALIAS_MAP = {
-  netis: "Narmış"
+  netis: "Natəvan",
+  men: "Nərmin",
+  "men koli": "Nərmin",
+  "men kango": "Nərmin"
 };
 
 let pendingAvatar;
