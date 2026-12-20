@@ -6,6 +6,11 @@ const LIMIT_USD = 300, LOW_STOCK = 10;
 const ORDER_STATUSES = ["Sifariş gözləyir", "Sifariş olundu / Yolda", "Anbarda", "Təhvil verildi"];
 const LOCAL_PREFS_KEY = "balansist_local_prefs_v1";
 
+// Ləqəb / qısaldılmış ad xəritəsi (lazım deyilsə düzəlt və ya sil)
+const CARGO_ALIAS_MAP = {
+  netis: "Narmış"
+};
+
 let pendingAvatar;
 let orders = [], expenses = [], recipients = [];
 
@@ -37,6 +42,71 @@ async function saveSettings(obj) {
   return true;
 }
 
+// ---------- Kargo & Az/Latın Uyğunlaşdırma ----------
+function detectCargoCompany(text = "") {
+  const t = String(text).toLowerCase();
+  if (t.includes("kango")) return "Kango";
+  if (t.includes("koli")) return "Koli";
+  if (t.includes("trendyol")) return "Trendyol";
+  return "";
+}
+
+function normAzName(s = "") {
+  return String(s)
+    .toLowerCase()
+    .replace(/ə/g, "e")
+    .replace(/ğ/g, "g")
+    .replace(/[ıi̇]/g, "i")
+    .replace(/ö/g, "o")
+    .replace(/ü/g, "u")
+    .replace(/ç/g, "c")
+    .replace(/ş/g, "s")
+    .replace(/\b(koli|kango|trendyol|cargo|kargo|xala|xanim|bey)\b/g, " ")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function similarityScore(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  if (a.includes(b) || b.includes(a)) return 0.9;
+  const setA = new Set(a.split("")), setB = new Set(b.split(""));
+  const inter = [...setA].filter(ch => setB.has(ch)).length;
+  return inter / Math.max(setA.size, setB.size);
+}
+
+function suggestFromCargoRecipient(rawText) {
+  const detectedCargo = detectCargoCompany(rawText);
+  if ($("cargoCompany") && !val("cargoCompany") && detectedCargo) {
+    $("cargoCompany").value = detectedCargo;
+  }
+
+  let q = normAzName(rawText);
+  if (!q || q === "men") return null;
+  if (CARGO_ALIAS_MAP[q]) q = normAzName(CARGO_ALIAS_MAP[q]);
+
+  let best = null;
+  for (const r of recipients) {
+    const n = normAzName(r.name);
+    const score = similarityScore(q, n);
+    if (!best || score > best.score) best = { recipient: r, score };
+  }
+
+  if (best && best.score >= 0.72 && $("recipientSelect") && !$("recipientSelect").value) {
+    $("recipientSelect").value = best.recipient.id;
+    onRecipientChange(best.recipient.id);
+  }
+  return best && best.score >= 0.65 ? best : null;
+}
+
+function onRecipientChange(selectedId) {
+  const found = recipients.find(r => String(r.id) === String(selectedId));
+  if (!found) return;
+  if ($("customsFullname")) $("customsFullname").value = found.name || "";
+  if ($("customsFin")) $("customsFin").value = found.fin || "";
+}
+
 // ---------- Başlanğıc ----------
 document.addEventListener("DOMContentLoaded", () => {
   switchTab("dashboard");
@@ -45,8 +115,8 @@ document.addEventListener("DOMContentLoaded", () => {
   fillSettings();
   loadData();
 
-  // Gömrük seçiləndə Ad-Soyad və FİN avtomatik dolsun
   $("recipientSelect")?.addEventListener("change", e => onRecipientChange(e.target.value));
+  $("cargoRecipient")?.addEventListener("input", e => suggestFromCargoRecipient(e.target.value));
 });
 
 function userAvatar() {
@@ -127,13 +197,6 @@ function fillRecipientSelects() {
   a.value = va; b.value = vb;
 }
 
-function onRecipientChange(selectedId) {
-  const found = recipients.find(r => String(r.id) === String(selectedId));
-  if (!found) return;
-  if ($("customsFullname")) $("customsFullname").value = found.name || "";
-  if ($("customsFin")) $("customsFin").value = found.fin || "";
-}
-
 // ---------- Sifarişlər ----------
 function calculateProfit() {
   const p = num("sellPrice") - num("costPrice") - num("cargoFee") * rate($("cargoCurrency").value);
@@ -151,6 +214,7 @@ async function saveOrder(e) {
   const recipientId = $("recipientSelect").value || null;
   const recObj = recipients.find(r => String(r.id) === String(recipientId));
   const cargoRecipientVal = val("cargoRecipient") || val("recipientName") || null;
+  const cargoCompanyVal = val("cargoCompany") || detectCargoCompany(cargoRecipientVal) || null;
   const customsFullnameVal = val("customsFullname") || recObj?.name || null;
   const customsFinVal = (val("customsFin") || recObj?.fin || "").toUpperCase() || null;
 
@@ -164,7 +228,7 @@ async function saveOrder(e) {
     customs_recipient_id: recipientId,
     customs_fullname: customsFullnameVal,
     customs_fin: customsFinVal,
-    cargo_company: val("cargoCompany") || null,
+    cargo_company: cargoCompanyVal,
     cargo_recipient: cargoRecipientVal,
     status: $("orderStatus").value,
     sell_price: num("sellPrice"),
@@ -282,7 +346,7 @@ function orderCardHTML(o) {
   const cName = o.customs_fullname || r?.name || "";
   const cFin = o.customs_fin || r?.fin || "";
   const cargoRec = o.cargo_recipient || o.recipient || "";
-  const cargoComp = o.cargo_company || "";
+  const cargoComp = o.cargo_company || detectCargoCompany(cargoRec) || "";
   const d = debtOf(o), p = profitOf(o);
   const statusOpts = ORDER_STATUSES.map(s => `<option value="${s}" ${o.status === s ? "selected" : ""}>${s}</option>`).join("");
   return `<div class="bg-slate-50/70 hover:bg-white border border-slate-200/90 rounded-2xl p-3.5 space-y-2.5 transition shadow-2xs">
@@ -457,6 +521,7 @@ function exportToCSV() {
   const dt = x => new Date(x.created_at).toLocaleDateString("az");
   const ords = orders.map(o => {
     const r = recipients.find(x => x.id === (o.customs_recipient_id || o.recipient_id)) || {};
+    const cargoRec = o.cargo_recipient || o.recipient || "";
     return {
       "№": orderNo(o),
       "Tarix": dt(o),
@@ -465,8 +530,8 @@ function exportToCSV() {
       "Qeyd/Ölçü/Rəng": o.product_note,
       "Müştəri": o.customer_name,
       "Nömrə": "+994" + o.customer_phone,
-      "Kargo şirkəti": o.cargo_company || "",
-      "Kargo alan": o.cargo_recipient || o.recipient || "",
+      "Kargo şirkəti": o.cargo_company || detectCargoCompany(cargoRec) || "",
+      "Kargo alan": cargoRec,
       "Gömrük şəxsi": o.customs_fullname || r.name || "",
       "FİN": o.customs_fin || r.fin || "",
       "Status": o.status,
