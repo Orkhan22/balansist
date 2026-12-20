@@ -35,9 +35,9 @@ function setPrefs(patch) {
 }
 
 const S = () => ({ usd: 1.7, eur: 1.85, cny: 0.24, pkgCost: 0.15, pkgStock: 50, customsMonth: "", ...(getPrefs().settings || {}) });
-const rate = c => c === "AZN" ? 1 : (S()[c.toLowerCase()] || 0);
-const profitOf = o => Number(o.sell_price) - Number(o.cost_price) - Number(o.cargo_fee) * rate(o.cargo_currency);
-const debtOf = o => Math.max(0, Number(o.sell_price) - Number(o.paid_amount));
+// Kargo maya/alış qiymətinə daxildir; reklam və paket əlavə xərc kimi kənarda qalır
+const profitOf = o => Number(o.sell_price || 0) - Number(o.cost_price || 0);
+const debtOf = o => Math.max(0, Number(o.sell_price || 0) - Number(o.paid_amount || 0));
 const recipientIdOf = o => o.customs_recipient_id || o.recipient_id || "";
 
 function matchesStatusFilter(o, st) {
@@ -85,8 +85,7 @@ async function onGlobalMonthChange(valMonth) {
 function openCustomsModal() {
   const modal = $("trackerModal");
   if (!modal) return;
-  const isOpen = !modal.classList.contains("hidden");
-  if (isOpen) {
+  if (!modal.classList.contains("hidden")) {
     modal.classList.add("hidden");
     return;
   }
@@ -208,9 +207,9 @@ function renderAll() {
   const scopedExpenses = gm === "ALL" ? expenses : expenses.filter(x => monthKeyOf(x.created_at) === gm);
 
   const turn = scopedOrders.reduce((s, o) => s + Number(o.sell_price || 0), 0);
-  const totProfit = scopedOrders.reduce((s, o) => s + profitOf(o), 0);
+  const grossProfit = scopedOrders.reduce((s, o) => s + profitOf(o), 0);
   const totExp = scopedExpenses.reduce((s, x) => s + Number(x.amount || 0), 0);
-  const net = totProfit - totExp;
+  const net = grossProfit - totExp;
 
   if ($("statTotalTurnover")) $("statTotalTurnover").innerText = fmt(turn);
   if ($("statTurnoverBadge")) $("statTurnoverBadge").innerText = gm === "ALL" ? "Bütün dövr" : `${gm} dövriyyəsi`;
@@ -245,7 +244,7 @@ function fillRecipientSelects() {
 }
 
 function calculateProfit() {
-  const p = num("sellPrice") - num("costPrice") - num("cargoFee") * rate($("cargoCurrency")?.value || "AZN");
+  const p = num("sellPrice") - num("costPrice");
   if ($("liveDebt")) $("liveDebt").innerText = Math.max(0, num("sellPrice") - num("paidAmount")).toFixed(2) + " ₼";
   if ($("liveProfit")) {
     $("liveProfit").innerText = p.toFixed(2) + " ₼";
@@ -634,13 +633,16 @@ function exportToCSV() {
   const summary = months.map(m => {
     const mo = orders.filter(o => monthKeyOf(o.created_at) === m);
     const mx = expenses.filter(x => monthKeyOf(x.created_at) === m);
+    const gross = mo.reduce((s, o) => s + profitOf(o), 0);
+    const expTotal = mx.reduce((s, x) => s + Number(x.amount || 0), 0);
     return {
       Ay: m, Sifariş: mo.length, Gömrüksüz: mo.filter(o => !recipientIdOf(o)).length,
       Satış: mo.reduce((s, o) => s + Number(o.sell_price || 0), 0),
       Maya: mo.reduce((s, o) => s + Number(o.cost_price || 0), 0),
       Borc: mo.reduce((s, o) => s + debtOf(o), 0),
-      Mənfəət: mo.reduce((s, o) => s + profitOf(o), 0),
-      Xərc: mx.reduce((s, x) => s + Number(x.amount || 0), 0)
+      Brüt_Mənfəət: gross,
+      Xərc: expTotal,
+      Xalis_Mənfəət: gross - expTotal
     };
   });
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), "Xülasə");
