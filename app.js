@@ -82,12 +82,24 @@ async function onGlobalMonthChange(valMonth) {
   renderAll();
 }
 
+function findCustomsModal() {
+  return (
+    $("customsModal") ||
+    $("modalCustoms") ||
+    $("customsDrawer") ||
+    document.querySelector('[id*="customs" i][class*="modal" i], [id*="customs" i][class*="fixed" i], [data-customs-modal]')
+  );
+}
+
 function openCustomsPanel() {
   const ym = S().customsMonth || (activeGlobalMonth() === "ALL" ? getAvailableMonths()[0] : activeGlobalMonth());
-  const modal = $("customsModal") || $("modalCustoms");
+  const modal = findCustomsModal();
   if (modal) {
     modal.classList.remove("hidden");
-    modal.style.display = "";
+    modal.style.display = "flex";
+    modal.style.visibility = "visible";
+    modal.style.opacity = "1";
+    modal.style.zIndex = "9999";
   }
   const section = $("customsSection") || $("customsList")?.closest("section, div");
   if (section) {
@@ -98,18 +110,15 @@ function openCustomsPanel() {
 }
 
 function closeCustomsPanel() {
-  const modal = $("customsModal") || $("modalCustoms");
-  if (modal) modal.classList.add("hidden");
+  const modal = findCustomsModal();
+  if (modal) {
+    modal.classList.add("hidden");
+    modal.style.display = "none";
+  }
 }
 
-function openCustomsModal() {
-  openCustomsPanel();
-}
-
-function closeCustomsModal() {
-  closeCustomsPanel();
-}
-
+function openCustomsModal() { openCustomsPanel(); }
+function closeCustomsModal() { closeCustomsPanel(); }
 window.openCustomsModal = openCustomsModal;
 window.closeCustomsModal = closeCustomsModal;
 
@@ -151,7 +160,7 @@ function bindGlobalEvents() {
   });
 
   document.addEventListener("click", async e => {
-    if (e.target.closest("#openCustomsModalBtn, #customsBtn, #btnCustoms, [data-open-customs]")) {
+    if (e.target.closest('#openCustomsModalBtn, #customsBtn, #btnCustoms, [data-open-customs], [onclick*="openCustomsModal"]')) {
       e.preventDefault();
       return openCustomsPanel();
     }
@@ -159,7 +168,7 @@ function bindGlobalEvents() {
       e.preventDefault();
       return closeCustomsPanel();
     }
-    const modal = $("customsModal") || $("modalCustoms");
+    const modal = findCustomsModal();
     if (modal && !modal.classList.contains("hidden") && e.target === modal) {
       return closeCustomsPanel();
     }
