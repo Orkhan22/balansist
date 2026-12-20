@@ -82,11 +82,36 @@ async function onGlobalMonthChange(valMonth) {
   renderAll();
 }
 
+function openCustomsPanel() {
+  const ym = S().customsMonth || (activeGlobalMonth() === "ALL" ? getAvailableMonths()[0] : activeGlobalMonth());
+  const modal = $("customsModal") || $("modalCustoms");
+  if (modal) {
+    modal.classList.remove("hidden");
+    modal.style.display = "";
+  }
+  const section = $("customsSection") || $("customsList")?.closest("section, div");
+  if (section) {
+    section.classList.remove("hidden");
+    if (!modal) section.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  renderCustomsList(ym);
+}
+
+function closeCustomsPanel() {
+  const modal = $("customsModal") || $("modalCustoms");
+  if (modal) modal.classList.add("hidden");
+}
+
 function bindGlobalEvents() {
   if (bindGlobalEvents._done) return;
   bindGlobalEvents._done = true;
 
   $("globalMonthSelect")?.addEventListener("change", e => onGlobalMonthChange(e.target.value));
+  $("customsMonthSelect")?.addEventListener("change", e => {
+    const ym = e.target.value;
+    saveSettings({ ...S(), customsMonth: ym });
+    renderCustomsList(ym);
+  });
   $("orderForm")?.addEventListener("submit", saveOrder);
   $("cancelEditBtn")?.addEventListener("click", resetOrderForm);
   $("exportExcelBtn")?.addEventListener("click", exportMultiSheetExcel);
@@ -115,6 +140,19 @@ function bindGlobalEvents() {
   });
 
   document.addEventListener("click", async e => {
+    if (e.target.closest("#openCustomsModalBtn, #customsBtn, #btnCustoms, [data-open-customs]")) {
+      e.preventDefault();
+      return openCustomsPanel();
+    }
+    if (e.target.closest("#closeCustomsModalBtn, #closeCustomsBtn, [data-close-customs]")) {
+      e.preventDefault();
+      return closeCustomsPanel();
+    }
+    const modal = $("customsModal") || $("modalCustoms");
+    if (modal && !modal.classList.contains("hidden") && e.target === modal) {
+      return closeCustomsPanel();
+    }
+
     const waBtn = e.target.closest("[data-wa]");
     if (waBtn) return sendWhatsAppReminder(waBtn.dataset.wa);
 
@@ -397,8 +435,7 @@ const STATUS_CLR = {
 };
 
 function renderQuickCustomsControl(o) {
-  const recId = recipientIdOf(o);
-  if (recId) return "";
+  if (recipientIdOf(o)) return "";
   const opts = recipients.map(r => `<option value="${esc(r.id)}">${esc(r.name)} (${esc(r.fin)})</option>`).join("");
   return `<select data-customs="${esc(o.id)}" class="px-2 py-1.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-[11px] font-bold cursor-pointer"><option value="">⚠️ Gömrük seç...</option>${opts}</select>`;
 }
