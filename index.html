@@ -48,7 +48,11 @@
       </nav>
 
       <div class="order-2 md:order-3 flex items-center gap-2">
+        <select id="globalMonthSelect" onchange="onGlobalMonthChange(this.value)" class="px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-extrabold text-slate-800 cursor-pointer">
+          <option value="ALL">Hamısı</option>
+        </select>
         <button type="button" onclick="openCustomsModal()" class="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/70 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5"><span>🛃</span><span>Gömrük</span></button>
+        <button type="button" onclick="exportToCSV()" class="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/70 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5"><span>📊</span><span>Excel</span></button>
       </div>
     </div>
   </header>
@@ -63,9 +67,9 @@
     <!-- KPI Kartları -->
     <section class="grid grid-cols-2 lg:grid-cols-5 gap-3">
       <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1">
-        <div class="text-[11px] font-semibold text-slate-500">Ümumi Dövriyyə (Ay)</div>
+        <div class="text-[11px] font-semibold text-slate-500">Ümumi Dövriyyə</div>
         <div id="statTotalTurnover" class="text-lg font-black text-emerald-600 num">0.00 ₼</div>
-        <div id="statTurnoverBadge" class="text-[10px] text-emerald-600 font-bold">+0% keçən aya nisbətən</div>
+        <div id="statTurnoverBadge" class="text-[10px] text-emerald-600 font-bold">Bütün dövr</div>
       </div>
       <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1">
         <div class="text-[11px] font-semibold text-slate-500">Xalis Mənfəət</div>
